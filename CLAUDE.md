@@ -8,8 +8,9 @@
 目前主要開發的場景是**北海道棒球場**（以 ES CON FIELD HOKKAIDO 為藍本）。
 
 ## 檔案
-- `index.html`：整個遊戲（約 4.3 萬行，2.8 MB），所有程式都在這一個檔案裡。
-- `tools/`：自動測試工具（Playwright）、`tools/integrate.js`（插入區塊）、`tools/gemini/`（派工給 Gemini）。
+- `index.html`：整個遊戲（約 11.6 萬行，5.9 MB），所有程式都在這一個檔案裡。
+- `sw.js`、`pwa/`：第 163 版加的「裝到手機桌面、沒網路也能開」（圖示、安裝設定、離線用的 service worker）。要跟 `index.html` 一起推到 `main` 和 `gh-pages`。
+- `tools/`：自動測試工具（Playwright）、`tools/integrate.js`（插入區塊）、`tools/refreeze161.js`（重新產生球場開場計算的存檔，見下方「第 160～163 版」）、`tools/gemini/`（派工給 Gemini）。
 - `tasks/`：給 Gemini 的任務單。
 - `SETUP.md`：使用者在電腦上的第一次設定步驟。
 - `smooth/index.html`：流暢版，改完 `index.html` 後跑 `node tools/make_smooth.js` 重新產生；JIO 辦公室體驗版 `office/index.html` 用 `node tools/make_office.js` 重新產生。`v148/`、`v150-mega/` 這類版本資料夾是存檔，不要改。
@@ -18,15 +19,14 @@
   - Claude Code 無法直接發布到 Artifact。要更新線上版，請把改好的 `index.html` 交給 Claude（Cowork／聊天）發布，或由使用者自行處理。
 
 ## 程式結構（很重要）
-- 主程式在一個外層 IIFE 裡：`<script>(function(){ ... netStart();\nrequestAnimationFrame(frame);\n})();</script>`
-- 新功能一律寫成**一整段獨立區塊**，插在檔尾這一行之前：
+- 主程式在一個外層 IIFE 裡：`<script>\n(function(){\n'use strict'; ... })();\n</script>`。`netStart();` 和 `requestAnimationFrame(frame);` 在中間（約第 10.8 萬行），第 142b 版以後的區塊都接在它們後面。
+- 新功能一律寫成**一整段獨立區塊**，接在最後一版之後、主程式結尾這兩行之前（`node tools/integrate.js 區塊檔` 會自己找位置）：
   ```
-  netStart();
-  requestAnimationFrame(frame);
   })();
   </script>
   ```
-- 每段開頭註解格式：`// ===== 第 XX 版：標題（作者） =====`。用 `grep -n "// ===== 第 " index.html` 可以看到所有版本；目前最新是第 81 版（第 75～81 版是 2026-10-25 加的，已接在遠端第 73、74 版之後）。
+  注意：主程式的 `</script>` 後面還有一小段「載入失敗說明」的 `<script>`（第 160 版），不要插到那一段裡。
+- 每段開頭註解格式：`// ===== 第 XX 版：標題（作者） =====`。用 `grep -n "// ===== 第 " index.html` 可以看到所有版本；目前最新是第 163 版（第 160～163 版是 2026-12-23 加的）。
 - 每段用 `(function(){ try{ ... }catch(e){} })();` 包起來，呼叫既有函式前先用 `typeof` 檢查，不可讓整個遊戲當掉。
 - 不要改到別的版本的區塊；需要修正舊版時，優先用新區塊覆蓋行為，真的要改舊區塊要在回報裡說明。
 
@@ -52,11 +52,25 @@
 ## 「提交並推送昨晚的版本」（每晚排程直接寫進 index.html）
 每晚排程的 Gemini 會把測好的新版**直接寫進 `index.html`**（不是交 block.js）。使用者說「提交並推送昨晚的版本」時，依序做：
 1. `git diff HEAD -- index.html` 列出新增了哪幾版（看新增行裡的「// ===== 第 XX 版」標頭），告訴使用者版號與標題。
-2. 確認只在檔尾（`netStart();` 之前）新增區塊、沒有改到舊版：diff 只能有新增行，且都在最後一個 hunk；如果有刪除行或改到舊區塊，視為異常。
+2. 確認只在主程式最後面（最後一版之後、結尾的 `})();` 之前）新增區塊、沒有改到舊版：diff 只能有新增行，且都在最後一個 hunk；如果有刪除行或改到舊區塊，視為異常。
 3. 跑 smoke 測試（電腦版與手機版，見下方「測試」），錯誤只能是既有的 `Failed to load resource`。
 4. 用「第 XX～YY 版：各版標題」提交（只有一版就寫「第 XX 版：標題」），然後推送到 GitHub。
 - 任何一步有異常（改到舊版、版號撞號、smoke 有新錯誤等），**停下來告訴使用者**，不要自己修、不要提交。
 
+
+## 第 160～163 版（2026-12-23，使用者直接要求 Claude 檢查並修改，所以這四版是 Claude 寫的）
+- 第 160 版：載入畫面（`#jz-loading`，在 `<body>` 開頭；載不起來會顯示原因與「再試一次」）、開場時擋住鏡頭的薄板子會變透明、提示訊息改顯示在新的 `#v160-toast`（原本的 `#toast` 還在、只是看不到；`say()` 照舊用）、很卡時畫面不再兩個位置亂跳、手機右上角按鈕不重疊、大標題在手機上不會太早換行。
+- 第 161 版：不會動的物件不再每格重算位置（包住 `THREE.Object3D.prototype.updateMatrixWorld`；物件一移動就會自動重算，不用另外呼叫）；「玩法」選單多了「✨ 畫質：自動／漂亮／流暢」（流暢＝關掉家裡的影子；自動模式太卡會自己切）。`window.__v161.verify(cb)` 可以檢查有沒有算錯。
+- 第 162 版：聖誕節（12/1～1/2 自動出現）：客廳的聖誕樹、每天一個小禮物、全家的聖誕帽。存檔在 `BK.xmas`。三個互動點 `sync:false`，非當季時 `label()` 回空字串（不能刪，線上同房靠 `things` 的順序對齊）。
+- 第 163 版：登記 `sw.js`（只在 `*.github.io`；claude.ai 版與直接開檔案都不登記）。
+- **有改到舊區塊的地方**（都是為了開場速度，行為不變）：
+  - 第 115 版標頭前面多了一段「第 161 版前置」（`lazyEscon161`、`frozenEscon161`、`FROZEN_161` 資料）。
+  - 第 115 版：開場的三次導覽自檢改成「第一次進球場時」才跑。
+  - 第 117、122 版：開場的球場補牆／補樓梯／補護欄，改成直接套用存在 `FROZEN_161` 的結果；套用前會核對球場碰撞盒的指紋，對不上就照舊重算（只是開場慢 2～3 秒）。
+  - **改了會影響球場碰撞盒的東西之後**（例如替換第 47 版球場本體）：`cd tools && node refreeze161.js` 重新產生存檔，再重跑 `make_smooth.js`、`make_office.js`。`node refreeze161.js --check` 只檢查不寫入。
+- 檔頭也有改：語言、說明、圖示、分享卡、字型不擋第一次畫面、three.js 備援來源（jsDelivr 連不上改用 unpkg）。`make_smooth.js` 的補丁現在接在備援那一行之後。
+- 除錯用網址參數：`?nofrozen=1`（球場照舊重算）、`?nomf=1`（關掉「不會動的不重算」）、`?xmas=1`／`?xmas=0`（強制開／關聖誕節）、`?sw=1`（在 localhost 測離線功能）。
+- 還沒處理、之後可以做：第 151／152 版的手機解析度上限其實沒有生效（對 `const maxPR` 指定新值會出錯）；家裡一格要畫 900～1800 次（可以把同材質的小物件合併）；第 110 版每次補牆都會多加一個重複的南牆碰撞盒。
 
 ## 可以使用的全域介面（在 IIFE 內可直接呼叫）
 - `scene, camera, renderer, THREE`；`pos`（玩家位置 {x,z}，就是 `A.pos`）；`A`（玩家：`A.pos`、`A.heading`、`A.g` 群組、`A.jh` 跳躍高度）
@@ -85,6 +99,7 @@ npm install            # 安裝 playwright 與 three@0.149.0
 npx playwright install chromium
 node run.js ../index.html scenarios/smoke.js            # 電腦版
 node run.js ../index.html scenarios/smoke.js 375 812    # 手機版
+QUERY=xmas=1 node run.js ../index.html scenarios/v160.js           # 第 160～163 版的健康檢查（每項印 OK／有問題；手機版加 375 812）
 ```
 - 軟體繪圖大約每秒 1 格。用 `travel('escon')` 傳送後要等約 12 秒，再用 `__dbg.tp` 移動。
 - 依賴 dt 計時的功能，可以在情境裡直接呼叫 `window.__moreTick2(0.1, t)` 加速。

@@ -1,4 +1,4 @@
-// 用法：node run.js ../index.html scenarios/smoke.js [寬 高]
+// 用法：node run.js ../index.html scenarios/smoke.js [寬 高]　（要加網址參數：QUERY=xmas=1 node run.js …）
 // 會用 Playwright 開頁面（?dbg=1），把 three.min.js 從 node_modules 提供給頁面，執行情境檔，最後列出錯誤。
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
@@ -21,7 +21,7 @@ const fs = require('fs'), path = require('path');
     if (u.startsWith('http://t.local/')) return r.fulfill({ body: html, contentType: 'text/html; charset=utf-8' });
     return r.abort();
   });
-  await p.goto('http://t.local/x.html?dbg=1', { timeout: 150000, waitUntil: 'domcontentloaded' });
+  await p.goto('http://t.local/x.html?dbg=1' + (process.env.QUERY ? '&' + process.env.QUERY : ''), { timeout: 150000, waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.__T && window.__dbg, null, { timeout: 150000 });
   await require(path.resolve(scen))(p, errs);
   console.log('ERRORS:', JSON.stringify(errs.slice(0, 15)));
