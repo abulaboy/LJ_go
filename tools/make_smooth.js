@@ -2,12 +2,17 @@
 // 讀根目錄 index.html（主線最新版），在 three.min.js 後面插一段效能補丁，寫到 smooth/index.html。
 // 主線每次更新後都要重跑一次，再一起推上 main 和 gh-pages。
 // 補丁內容：解析度上限 1、關閉陰影與反鋸齒、只開最靠近鏡頭的 8 盞點光源、
-// 不會動的物件停止每格重算位置（偵測到有動就自動恢復）。遊戲本身的程式完全不動。
+// 不會動的物件停止每格重算位置（偵測到有動就自動恢復；主線第 161 版已經內建，有它就交給它）。遊戲本身的程式完全不動。
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
 const s = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const m = s.match(/<script src="[^"]*three(?:\.min)?\.js"><\/script>/);
 if (!m) throw new Error('找不到 three.min.js 的 <script> 標籤');
+// 第 160 版在後面多了一行「主要來源連不上就改用備援來源」；補丁要接在那一行之後，備援載入的 three.js 才吃得到補丁
+const fb = s.slice(m.index + m[0].length).match(/^\s*<script>window\.THREE\|\|document\.write\(.*?\)<\/script>/);
+const threeTag = m[0] + (fb ? fb[0] : '');
+// 子資料夾裡的版本：圖示與安裝設定要指回上一層的 pwa/
+const fixPaths = (t) => t.split('href="pwa/').join('href="../pwa/');
 const MAXL = 8;
 const patch = `<script>/* 流暢版補丁（tools/make_smooth.js 產生，不要手改） */
 (function(){if(!window.THREE)return;var R=THREE.WebGLRenderer;
@@ -22,7 +27,7 @@ r.render=function(sc,cam){var now=performance.now();
   var c=lights.filter(function(l){return l.__on}).map(function(l){l.getWorldPosition(v);return [l,v.distanceToSquared(cp)]}).sort(function(a,b){return a[1]-b[1]});
   for(var i=0;i<c.length;i++){c[i][0].visible=i<${MAXL};c[i][0].castShadow=false}
  }
- if(sc&&sc.isScene){window.__smoothScene=sc;window.__smoothR=r;freeze(sc,cam,now)}
+ if(sc&&sc.isScene){window.__smoothScene=sc;window.__smoothR=r;if(!(window.__v161&&window.__v161.matrixFreeze))freeze(sc,cam,now)}
  return rd(sc,cam)};
 var all=[],idx=0,built=0;
 function snap(o){var p=o.position,q=o.quaternion,s=o.scale;return [p.x,p.y,p.z,q.x,q.y,q.z,q.w,s.x,s.y,s.z]}
@@ -40,9 +45,9 @@ function freeze(sc,cam,now){
 return r};
 THREE.WebGLRenderer.prototype=R.prototype;})();
 </script>`;
-module.exports = { patch, threeTag: m[0], source: s };
+module.exports = { patch, threeTag, source: s, fixPaths };
 if (require.main !== module) return;
-let out = s.replace(m[0], () => m[0] + '\n' + patch);
+let out = fixPaths(s.replace(threeTag, () => threeTag + '\n' + patch));
 out = out.replace(/<title>([^<]*)<\/title>/, (t, x) => '<title>' + x + '（流暢版）</title>');
 fs.mkdirSync(path.join(root, 'smooth'), { recursive: true });
 fs.writeFileSync(path.join(root, 'smooth', 'index.html'), out);

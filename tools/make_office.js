@@ -6,7 +6,7 @@
 //   3. 走出辦公室就拉回來
 // 主線更新後重跑一次就同步。
 const fs = require('fs'), path = require('path');
-const { patch, threeTag, source } = require('./make_smooth.js');
+const { patch, threeTag, source, fixPaths } = require('./make_smooth.js');
 const root = path.join(__dirname, '..');
 
 const DBG = '/[?&]dbg=1/.test(location.search)';
@@ -64,7 +64,7 @@ setInterval(function(){
 })();
 </script>`;
 
-let out = source.replace(threeTag, () => threeTag + '\n' + patch);
+let out = fixPaths(source.replace(threeTag, () => threeTag + '\n' + patch));
 out = out.replace(DBG, 'true');
 // 體驗版不連線上同房：網站訪客都會進同一個房間，別人的互動（例如榮譽看板）會在你的畫面重播、跳出視窗
 const NETSTART = 'async function netStart(){';

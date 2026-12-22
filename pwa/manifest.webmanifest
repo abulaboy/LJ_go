@@ -1,0 +1,20 @@
+{
+  "name": "家裡走走",
+  "short_name": "家裡走走",
+  "description": "把家裡做成 3D，全家人可以一起在裡面走動、互動、到處玩。",
+  "lang": "zh-Hant-TW",
+  "dir": "ltr",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e9e4dc",
+  "theme_color": "#e9e4dc",
+  "categories": ["games", "kids"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
