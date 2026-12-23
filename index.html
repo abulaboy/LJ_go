@@ -115677,6 +115677,200 @@ try {
   } catch (e) {}
 })();
 
+// ===== 第 164 版：北海道球場效能——看台觀眾分成 8 區，看不到的就不畫（Claude 撰寫） =====
+// 量出來的結果：球場每一格大約畫 67～72 萬個三角形，其中 48 萬個是看台上的 3200 位觀眾
+//（第 51 版做成 5 個大物件，而且關掉了「看不到就不畫」，所以就算站在場外的湖邊、背對球場，也照樣整圈畫）。
+// 另外每一格都會把 3200 人 × 5 份的位置資料整份重新送給顯示卡（大約 1 MB）。
+// 做法（第 51 版的程式不用改，觀眾的位置、顏色、歡呼、波浪舞都照舊）：
+//   1. 把觀眾依角度分成 8 區，每區有自己的範圍，鏡頭沒照到的區就不畫。
+//   2. 人在球場外面（湖邊入口、F VILLAGE 公園、館內大廳）根本看不到看台時，整圈觀眾都不畫。
+//   3. 位置資料只重送這一格真的有更新的那幾區。
+//   4. 觀眾的頭和加油棒用比較簡單的形狀（觀眾都在十幾公尺外，看不出差別）。
+// 網址加 ?nocrowd164=1 可以關掉這一版（除錯、比對用）。window.__v164 可以看目前狀態。
+(function () {
+  try {
+    if (typeof THREE === 'undefined' || typeof scene === 'undefined' || !scene) return;
+    var S = window.__v164 = { version: 164, ready: false, off: /[?&]nocrowd164=1/.test(location.search), sectors: 0, shown: true, drawn: 0 };
+    if (S.off) return;
+    var K = 8, TOTAL = 3200, CX = 0, CZ = 800;
+    var holder = null, secMeshes = [], tryT = 0, gaveUp = false;
+
+    function lowGeo(o) {
+      // 換成比較簡單的形狀；認不出來就用原本的
+      try {
+        var g = o.geometry, pr = g.parameters || {}, ng = null;
+        if (g.type === 'SphereGeometry' && Math.abs(pr.radius - 0.18) < 1e-6) {
+          ng = new THREE.SphereGeometry(0.18, 6, 4); ng.translate(0, 0.44, 0);
+        } else if (g.type === 'CylinderGeometry' && Math.abs(pr.radiusTop - 0.032) < 1e-6) {
+          g.computeBoundingBox();
+          var left = (g.boundingBox.min.x + g.boundingBox.max.x) < 0;
+          ng = new THREE.CylinderGeometry(0.032, 0.032, 0.44, 4, 1, true);
+          ng.rotateZ(left ? 0.22 : -0.22); ng.translate(left ? -0.22 : 0.22, 0.48, 0.20);
+        }
+        return ng || g;
+      } catch (e) { return o.geometry; }
+    }
+
+    function setup() {
+      var root = scene.getObjectByName('escon_stage3_v51');
+      if (!root) return false;
+      var grp = null, orig = null;
+      for (var i = 0; i < root.children.length && !grp; i++) {
+        var c = root.children[i];
+        if (!c || !c.children || c.isMesh) continue;
+        var list = c.children.filter(function (m) { return m && m.isInstancedMesh && m.count === TOTAL && m.instanceMatrix; });
+        if (list.length === 5) { grp = c; orig = list; }
+      }
+      if (!grp) return false;
+      var size = TOTAL / K, ref = orig[0].instanceMatrix.array;
+      // 每一區的範圍（用身體那一份的位置算）
+      var spheres = [];
+      for (var s = 0; s < K; s++) {
+        var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+        for (var n = s * size; n < (s + 1) * size; n++) {
+          var x = ref[n * 16 + 12], y = ref[n * 16 + 13], z = ref[n * 16 + 14];
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+        }
+        var cen = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), rad = 0;
+        for (n = s * size; n < (s + 1) * size; n++) {
+          var d = Math.hypot(ref[n * 16 + 12] - cen.x, ref[n * 16 + 13] - cen.y, ref[n * 16 + 14] - cen.z);
+          if (d > rad) rad = d;
+        }
+        spheres.push(new THREE.Sphere(cen, rad + 2.5));   // 多留 2.5 公尺：人的高度＋跳起來歡呼
+      }
+      holder = new THREE.Group(); holder.name = 'v164_crowd';
+      S.undo = function () {   // 出錯時還原成第 51 版原本的樣子
+        try { orig.forEach(function (o) { delete o.setMatrixAt; delete o.setColorAt; try { delete o.instanceMatrix.needsUpdate; } catch (e) {} o.visible = true; o.instanceMatrix.needsUpdate = true; }); if (holder && holder.parent) holder.parent.remove(holder); } catch (e) {}
+        S.ready = false; secMeshes.length = 0;
+      };
+      orig.forEach(function (o, p) {
+        var base = lowGeo(o), row = [], dirty = [];
+        for (var s = 0; s < K; s++) {
+          var g = new THREE.BufferGeometry();
+          g.setIndex(base.index);
+          for (var an in base.attributes) g.setAttribute(an, base.attributes[an]);
+          g.boundingSphere = spheres[s].clone();
+          var m = new THREE.InstancedMesh(g, o.material, size);
+          m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          m.instanceMatrix.array.set(o.instanceMatrix.array.subarray(s * size * 16, (s + 1) * size * 16));
+          if (o.instanceColor) m.instanceColor = new THREE.InstancedBufferAttribute(o.instanceColor.array.slice(s * size * 3, (s + 1) * size * 3), 3);
+          m.frustumCulled = true; m.castShadow = false; m.receiveShadow = false;
+          m.name = 'v164_crowd_' + p + '_' + s;
+          holder.add(m); row.push(m); dirty.push(false); secMeshes.push(m);
+        }
+        // 第 51 版照舊對原本的大物件寫位置；這裡轉寫到各區，原本的大物件不再畫
+        o.setMatrixAt = function (idx, mat) {
+          var s = (idx / size) | 0; if (s < 0 || s >= K) return;
+          mat.toArray(row[s].instanceMatrix.array, (idx - s * size) * 16); dirty[s] = true;
+        };
+        o.setColorAt = function (idx, col) {
+          var s = (idx / size) | 0; if (s < 0 || s >= K) return;
+          var mm = row[s]; if (!mm.instanceColor) mm.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(size * 3).fill(1), 3);
+          col.toArray(mm.instanceColor.array, (idx - s * size) * 3); mm.instanceColor.needsUpdate = true;
+        };
+        try {
+          Object.defineProperty(o.instanceMatrix, 'needsUpdate', {
+            configurable: true,
+            set: function (v) { if (!v) return; for (var s = 0; s < K; s++) if (dirty[s]) { dirty[s] = false; row[s].instanceMatrix.needsUpdate = true; } }
+          });
+        } catch (e) {}
+        o.visible = false;
+      });
+      grp.add(holder);
+      S.sectors = K; S.ready = true; S.holder = holder;
+      return true;
+    }
+
+    function visibleNow() {
+      // 人和鏡頭都在看台外圈之外（離球場中心 110 公尺以上）→ 牆和看台背面擋住，看不到觀眾
+      var P = (typeof vp === 'function') ? vp() : pos, cam = camera.position;
+      var px = P.x - CX, pz = P.z - CZ, cx = cam.x - CX, cz = cam.z - CZ;
+      if (cam.y < 30 && px * px + pz * pz > 110 * 110 && cx * cx + cz * cz > 110 * 110) return false;
+      // 本壘後方一樓的走廊（在看台底下）
+      if (cam.y < 5 && P.z < 716 && cam.z < 716 && Math.abs(P.x) < 40 && Math.abs(cam.x) < 40) return false;
+      return true;
+    }
+
+    var prevTick164 = window.__moreTick2;
+    window.__moreTick2 = function (dt, t) {
+      if (prevTick164) prevTick164(dt, t);
+      try {
+        if (!S.ready) {
+          if (gaveUp) return;
+          if (typeof pos === 'undefined' || !pos || !(pos.z > 600 && pos.z < 1000 && Math.abs(pos.x) < 200)) return;
+          tryT += 1; if (tryT % 20 !== 1) return;          // 還沒蓋好就每 20 格再找一次
+          try { setup(); } catch (e) { gaveUp = true; if (S.undo) S.undo(); }
+          if (tryT > 4000) gaveUp = true;
+          if (!S.ready) return;
+        }
+        var v = visibleNow();
+        if (holder.visible !== v) holder.visible = v;
+        S.shown = v;
+      } catch (e) {}
+    };
+    // 檢查用：目前畫了幾區
+    S.count = function () { var n = 0; try { if (!holder || !holder.visible) return 0; var f = new THREE.Frustum(), m4 = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); f.setFromProjectionMatrix(m4); secMeshes.forEach(function (m) { if (f.intersectsSphere(m.geometry.boundingSphere)) n++; }); } catch (e) {} return n; };
+  } catch (e) {}
+})();
+
+// ===== 第 165 版：北海道球場——一到就看得到球場、右上角不再疊在一起（Claude 撰寫） =====
+// 1. 鏡頭：從別的地方傳送到球場時，原本鏡頭朝著湖面往下看，整個畫面只有一片藍綠色。
+//    現在一到就站在人的後面、朝著球場正門看。在球場裡搭車、搭電梯、走進館內這類「一下子換位置」的時候，
+//    鏡頭也會轉到人的後面（原本常常是對著牆壁或反方向）。
+// 2. 右上角：在球場時，家裡用的小地圖只有一塊黑色（沒有球場的圖），卻蓋在球場自己的地圖上面，
+//    「第一人稱」按鈕又蓋住地圖的標題。現在在球場只顯示球場地圖，放在按鈕下面；
+//    手機上球場地圖縮小、放在按鈕下面，導覽提示條移到地圖下面。
+// 網址加 ?nocam165=1 可以關掉第 1 項（除錯用）。
+(function () {
+  try {
+    var S = window.__v165 = { version: 165, camSets: 0, inEscon: false };
+    var NOCAM = /[?&]nocam165=1/.test(location.search);
+    function inOld(x, z) { return x >= -170 && x <= 170 && z >= 630 && z <= 970; }
+    function inNew(x, z) { return x >= -130 && x <= 130 && z >= 1370 && z <= 1630; }
+
+    // ---- 2. 版面 ----
+    try {
+      var st = document.createElement('style'); st.id = 'v165-style';
+      st.textContent = [
+        // 球場裡：家裡的小地圖藏起來（位置還留著，電腦版計分卡照舊排在它下面）
+        'html body.v165-escon #map{visibility:hidden!important;opacity:0!important;pointer-events:none!important;clip-path:inset(50%)!important}',
+        'body.v165-escon #escon-minimap-73{top:calc(env(safe-area-inset-top,0px) + 52px)!important;right:12px!important;z-index:9989!important}',
+        // 手機：球場地圖放在按鈕下面、縮小
+        'body.v54-mobile.v165-escon #escon-minimap-73{top:calc(env(safe-area-inset-top,0px) + 62px)!important;right:calc(8px + env(safe-area-inset-right,0px))!important;width:92px!important;height:92px!important;border-radius:10px!important}',
+        'body.v54-mobile #escon-v116-tour-arrow{top:calc(env(safe-area-inset-top,0px) + 164px)!important;left:8px!important;transform:none!important;max-width:calc(100vw - 16px)!important;box-sizing:border-box!important}',
+        '@media (max-height:500px) and (orientation:landscape){',
+        '  body.v54-mobile.v165-escon #escon-minimap-73{top:calc(env(safe-area-inset-top,0px) + 60px)!important;width:84px!important;height:84px!important}',
+        '  body.v54-mobile #escon-v116-tour-arrow{top:calc(env(safe-area-inset-top,0px) + 58px)!important;left:50%!important;transform:translateX(-50%)!important}',
+        '}'
+      ].join('\n');
+      document.head.appendChild(st);
+    } catch (e) {}
+
+    // ---- 1. 鏡頭 ----
+    var lastX = null, lastZ = null, wasIn = false;
+    var prevTick165 = window.__moreTick2;
+    window.__moreTick2 = function (dt, t) {
+      if (prevTick165) prevTick165(dt, t);
+      try {
+        if (typeof pos === 'undefined' || !pos) return;
+        var x = pos.x, z = pos.z, o = inOld(x, z), n = inNew(x, z), now = o || n;
+        if (now !== S.inEscon) { S.inEscon = now; try { document.body.classList.toggle('v165-escon', now); } catch (e) {} }
+        if (!NOCAM && lastX !== null && now) {
+          var jump = Math.hypot(x - lastX, z - lastZ);
+          if (jump > 12 && !(typeof FLY !== 'undefined' && FLY && FLY.on)) {
+            // 一下子換了位置（傳送）：鏡頭轉到人的後面
+            yaw = A.heading + Math.PI;
+            if (!wasIn && o) { pitch = 0.2; dist = Math.max(dist, 12); }      // 從別的地方來到球場：拉遠一點看正門
+            else if (pitch > 0.45) pitch = 0.45;
+            S.camSets++;
+          }
+        }
+        lastX = x; lastZ = z; wasIn = now;
+      } catch (e) {}
+    };
+  } catch (e) {}
+})();
+
 })();
 </script>
 <script>
