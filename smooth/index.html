@@ -115850,7 +115850,7 @@ try {
 //    鏡頭也會轉到人的後面（原本常常是對著牆壁或反方向）。
 // 2. 右上角：在球場時，家裡用的小地圖只有一塊黑色（沒有球場的圖），卻蓋在球場自己的地圖上面，
 //    「第一人稱」按鈕又蓋住地圖的標題。現在在球場只顯示球場地圖，放在按鈕下面；
-//    手機上「第一人稱」按鈕移到 ☰ 左邊（原本兩個疊在一起），導覽提示條移到地圖下面。
+//    手機上球場地圖縮小、放在按鈕下面，導覽提示條移到地圖下面。
 // 網址加 ?nocam165=1 可以關掉第 1 項（除錯用）。
 (function () {
   try {
@@ -115864,10 +115864,9 @@ try {
       var st = document.createElement('style'); st.id = 'v165-style';
       st.textContent = [
         // 球場裡：家裡的小地圖藏起來（位置還留著，電腦版計分卡照舊排在它下面）
-        'html body.v165-escon #map{visibility:hidden!important;opacity:0!important;pointer-events:none!important}',
+        'html body.v165-escon #map{visibility:hidden!important;opacity:0!important;pointer-events:none!important;clip-path:inset(50%)!important}',
         'body.v165-escon #escon-minimap-73{top:calc(env(safe-area-inset-top,0px) + 52px)!important;right:12px!important;z-index:9989!important}',
-        // 手機：第一人稱按鈕放到 ☰ 左邊；球場地圖放在 ☰ 下面、縮小
-        'body.v54-mobile #jio-v119-fpv-btn{right:calc(64px + env(safe-area-inset-right,0px))!important;top:calc(13px + env(safe-area-inset-top,0px))!important}',
+        // 手機：球場地圖放在按鈕下面、縮小
         'body.v54-mobile.v165-escon #escon-minimap-73{top:calc(env(safe-area-inset-top,0px) + 62px)!important;right:calc(8px + env(safe-area-inset-right,0px))!important;width:92px!important;height:92px!important;border-radius:10px!important}',
         'body.v54-mobile #escon-v116-tour-arrow{top:calc(env(safe-area-inset-top,0px) + 164px)!important;left:8px!important;transform:none!important;max-width:calc(100vw - 16px)!important;box-sizing:border-box!important}',
         '@media (max-height:500px) and (orientation:landscape){',

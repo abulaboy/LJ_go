@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path');
   let html = fs.readFileSync(pageFile, 'utf8');
   // 測試用掛鉤（只在測試時插入，不會寫回檔案）
   html = html.replace("netStart();\nrequestAnimationFrame(frame);",
-    "window.__T={scene,things,colliders,BK,A,pos,VEN:typeof VEN!=='undefined'?VEN:null,travel:typeof travel!=='undefined'?travel:null,ROOMS,roomAt};\nnetStart();\nrequestAnimationFrame(frame);");
+    "window.__T={scene,camera,renderer,things,colliders,BK,A,pos,VEN:typeof VEN!=='undefined'?VEN:null,travel:typeof travel!=='undefined'?travel:null,ROOMS,roomAt};\nnetStart();\nrequestAnimationFrame(frame);");
   const three = fs.readFileSync(require('path').join(__dirname,'node_modules','three','build','three.min.js'));
   const W = +w || 1100, H = +h || 700, mob = W < 600;
   const b = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
