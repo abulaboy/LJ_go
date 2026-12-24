@@ -13115,6 +13115,7 @@ function makeMonsterMesh(spOrId, showNameplate) {
     runTime: 0,
     baseBeacons: []
   };
+  window.__RUN47 = gameAnim;   // 第 167 版用
 
   // =========================================================================
   // 程式化高擬真貼圖與 PBR 材質庫
@@ -32010,6 +32011,7 @@ function makeMonsterMesh(spOrId, showNameplate) {
     bearVirtualZ: tourStartZ,
     walkCycle: 0
   };
+  window.__TOUR63 = tourState;   // 第 166 版：給第 115、116 版看「導覽到底有沒有開、到第幾站」
   var projVec = new THREE.Vector3();
 
   function startGuidedTour() {
@@ -41667,6 +41669,7 @@ function makeMonsterMesh(spOrId, showNameplate) {
       gameState.cameraOverridden = false;
     }
 
+    window.__G71 = { on: function () { return gameState.mode; }, stop: function () { stopMiniGame(false); }, anchor: function () { return gameState.lockAnchor; } };   // 第 167 版用
     function stopMiniGame(notifyUser) {
       if (gameState.mode === 'idle') return;
       var prevMode = gameState.mode;
@@ -44830,6 +44833,7 @@ try{
       } catch (e) {}
     }
 
+    window.__G77 = { stop: function () { stopGame(false); } };   // 第 167 版用
     function stopGame(isCompleted) {
       if (!G.active) return;
       G.active = false;
@@ -48159,6 +48163,7 @@ try{
       cleanupChallengeState();
     }
 
+    window.__G80 = { on: function () { return G.active; }, stop: function () { stopChallenge('manual'); } };   // 第 167 版用
     function stopChallenge(mode) {
       if (!G.active) return;
       var kCount = G.strikeouts;
@@ -98044,6 +98049,25 @@ function lazyEscon161(fn) {
     var p = getPlayerPosition115();
     if (!p) return;
 
+    // 第 166 版：沒開導覽就什麼都不算（原本一進球場、走近北北熊就會誤判成導覽中，一直重算路線造成卡頓）
+    var t63 = window.__TOUR63;
+    if (t63 && !t63.active) {
+      if (tourCtrl115.active) {
+        tourCtrl115.active = false; tourCtrl115.currentPath = null; tourCtrl115.stuckTimer = 0;
+        if (window.tourState) window.tourState.active = false;
+        updateFootprintsAlongPath115(null, 0, 0, tourCtrl115.totalElapsed);
+      }
+      return;
+    }
+    if (t63 && isPlayerInEscon()) {
+      if (!tourCtrl115.active) { startEsconBearTour115(t63.stepIdx); return; }
+      if (tourCtrl115.stepIdx !== t63.stepIdx) {
+        tourCtrl115.stepIdx = t63.stepIdx;
+        if (window.tourState) window.tourState.stepIdx = t63.stepIdx;
+        planRouteToStop115(t63.stepIdx, p.x, p.z, 'v63_step');
+      }
+    }
+
     var inStadium = isPlayerInEscon();
     var meta = resolveEsconMeta();
 
@@ -98074,7 +98098,7 @@ function lazyEscon161(fn) {
         planRouteToStop115(0, p.x, p.z, 'v63_bear_motion_detected');
       }
       // 從 v63 把熊拉向哪個站點的方向，自動對齊 v63 的當前 stepIdx
-      if (bearMovedByV63 && tourCtrl115.active) {
+      if (!t63 && bearMovedByV63 && tourCtrl115.active) {
         var v63VecX = bear.position.x - p.x;
         var v63VecZ = bear.position.z - p.z;
         var v63VecLen = Math.hypot(v63VecX, v63VecZ);
@@ -98133,7 +98157,7 @@ function lazyEscon161(fn) {
       Math.hypot(p.x - chkStop.x, p.z - chkStop.z)
     );
 
-    if (distToStop <= V115_CFG.stopArriveRadius) {
+    if (!t63 && distToStop <= V115_CFG.stopArriveRadius) {   // 第 166 版：換站由第 63 版決定，這裡不自己跳站
       if (tourCtrl115.stepIdx < meta.stops.length - 1) {
         tourCtrl115.stepIdx++;
         planRouteToStop115(tourCtrl115.stepIdx, p.x, p.z, 'stop_arrived');
@@ -98677,6 +98701,13 @@ function lazyEscon161(fn) {
         return tourHudState.isTourActive;
       }
       tourHudState.lastDomCheckMs = now;
+
+      // 第 166 版：直接看第 63 版的導覽狀態，不用掃整個網頁找字（原本會把藏起來的「結束導覽」按鈕當成導覽中）
+      if (window.__TOUR63) {
+        tourHudState.isTourActive = !!window.__TOUR63.active;
+        if (window.__TOUR63.active) tourHudState.activeStopIndex = Math.max(0, Math.min(6, window.__TOUR63.stepIdx));
+        return tourHudState.isTourActive;
+      }
 
       try {
         var active = false;
@@ -115897,6 +115928,265 @@ try {
           }
         }
         lastX = x; lastZ = z; wasIn = now;
+      } catch (e) {}
+    };
+  } catch (e) {}
+})();
+
+// ===== 第 166 版：互動點擠在一起也按得到（換一個）、球場沒開導覽時不再偷算路線（Claude 撰寫） =====
+// 1. 旁邊有兩個以上可以做的事時，提示上面會出現「換一個」小按鈕（電腦按 Z），一個一個換；走遠就恢復成最近的那個。
+//    原本永遠只挑最近的一個，本壘旁邊 6 個遊戲擠在 4 公尺內，有的動作永遠按不到（第 333 和 436 個同一點）。
+// 2. 站在兩個互動點中間時，提示不再來回跳（新的要明顯比較近才換過去）。
+// 3. 第一次進球場時，第 88～107 版的細節物件會在同一格全部蓋出來（畫面停一下）；改成在傳送的黑畫面裡先蓋好。
+// 只換「挑哪一個」，things 的順序與內容都沒動，線上同房不受影響。
+// 導覽誤判的修正在第 63、115、116 版裡（清單看 CLAUDE.md）。
+(function () {
+  try {
+    if (typeof findNear !== 'function' || !Array.isArray(things)) return;
+    var S = window.__v166 = { version: 166, list: [], picked: null };
+    var cur = null;            // 現在顯示的互動點
+    var pickX = 0, pickZ = 0;  // 按「換一個」時站的位置
+
+    function collect() {
+      var P0 = vp(), out = [];
+      for (var i = 0; i < things.length; i++) {
+        var t = things[i], d = Math.hypot(t.x - P0.x, t.z - P0.z);
+        if (!(d < t.r)) continue;
+        var l = t.label();
+        if (!l || (FLY.on && FLYSKIP.test(l))) continue;
+        out.push({ t: t, d: d, l: l });
+      }
+      out.sort(function (a, b) { return a.d - b.d; });
+      return out;
+    }
+    function has(list, t) { for (var i = 0; i < list.length; i++) if (list[i].t === t) return list[i]; return null; }
+
+    findNear = function () {
+      var list = collect(), P0 = vp();
+      S.list = list;
+      if (!list.length) { cur = null; S.picked = null; return null; }
+      if (S.picked && (!has(list, S.picked) || Math.hypot(P0.x - pickX, P0.z - pickZ) > 1.6)) S.picked = null;
+      if (S.picked) { cur = S.picked; return cur; }
+      var keep = has(list, cur);
+      if (!keep || keep.d > list[0].d + 0.3) cur = list[0].t;
+      return cur;
+    };
+
+    function next() {
+      var list = S.list; if (list.length < 2) return;
+      // 照固定順序（things 的順序）輪，不會因為走一小步就亂掉
+      var ord = list.map(function (o) { return o.t; }).sort(function (a, b) { return things.indexOf(a) - things.indexOf(b); });
+      S.picked = ord[(ord.indexOf(cur) + 1) % ord.length];
+      var P0 = vp(); pickX = P0.x; pickZ = P0.z;
+      try { notes([659, 784], 'sine', 0.05); } catch (e) {}
+    }
+    S.next = next;
+
+    // ---- 小按鈕 ----
+    var touch = matchMedia('(hover:none)').matches || innerWidth <= 560;
+    var st = document.createElement('style');
+    st.textContent = '#v166-next{position:fixed;left:50%;transform:translateX(-50%);z-index:60;min-height:' + (touch ? 40 : 30) + 'px;padding:4px 14px;border-radius:999px;border:2px solid #ffd166;background:rgba(18,28,50,.9);color:#fff;font:700 14px/1.2 inherit;font-family:inherit;white-space:nowrap;cursor:pointer;touch-action:manipulation}#v166-next[hidden]{display:none}';
+    document.head.appendChild(st);
+    var btn = document.createElement('button');
+    btn.id = 'v166-next'; btn.type = 'button'; btn.hidden = true;
+    document.body.appendChild(btn);
+    btn.addEventListener('click', function (e) { e.stopPropagation(); next(); try { canvas.focus(); } catch (x) {} });
+    btn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    addEventListener('keydown', function (e) {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'z' && e.key !== 'Z') || btn.hidden) return;
+      var a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
+      next();
+    });
+
+    var prev = window.__moreTick2, lastTxt = '', lastB = -1;
+    window.__moreTick2 = function (dt, t) {
+      if (prev) prev(dt, t);
+      try {
+        var n = S.list.length, show = n > 1 && near && near === cur && !promptEl.hidden;
+        if (btn.hidden === show) btn.hidden = !show;
+        if (!show) return;
+        var ord = S.list.map(function (o) { return o.t; }).sort(function (a, b) { return things.indexOf(a) - things.indexOf(b); });
+        var txt = '🔄 換一個' + (touch ? '' : '（Z）') + ' ' + (ord.indexOf(cur) + 1) + '／' + n;
+        if (txt !== lastTxt) { lastTxt = txt; btn.textContent = txt; }
+        var r = promptEl.getBoundingClientRect(), b = Math.round(innerHeight - r.top + 6);
+        if (r.height && b !== lastB) { lastB = b; btn.style.bottom = b + 'px'; }
+      } catch (e) {}
+    };
+  } catch (e) {}
+  // ---- 3. 黑畫面時先蓋好 ----
+  try {
+    var tp166 = tpTo, warmed = false;
+    tpTo = function (x, z) {
+      var r = tp166.apply(this, arguments);
+      try {
+        if (!warmed && x >= -170 && x <= 170 && z >= 630 && z <= 970) { warmed = true; window.__moreTick2(0.001, performance.now() / 1000); }
+      } catch (e) {}
+      return r;
+    };
+  } catch (e) {}
+})();
+
+// ===== 第 167 版：棒球小遊戲玩得順——看得到投手、按得到揮棒、會好好結束（Claude 撰寫） =====
+// 1. 一次只玩一個：開新的小遊戲會先收掉前一個（原本可以三個同時跑、計分卡疊在一起）。
+// 2. 走遠或去別的地方就自動結束（原本走到 150 公尺外還在繼續；全壘打大賽中按「去哪裡」還會被拉回打擊區）。
+// 3. 鏡頭：站在本壘附近時，鏡頭不會再退進後方看台（全壘打大賽原本只看得到黑黃條，看不到投手和球）。
+// 4. 手機：揮棒時收起搖桿／換人／互動（原本蓋在「揮棒」按鈕上）；計分卡放到球場地圖下面；
+//    北北熊導覽的卡片列、對話框、字幕條縮小並移開，不再超出螢幕或蓋住搖桿。
+(function () {
+  try {
+    var S = window.__v167 = { version: 167, ended: [] };
+    var touch = matchMedia('(hover:none)').matches || innerWidth <= 560;
+    function inEs(x, z) { return x >= -170 && x <= 170 && z >= 630 && z <= 970; }
+    function shown(el) { return !!el && el.style.display !== 'none' && el.getClientRects().length > 0; }
+
+    // 每個遊戲：開始的互動點文字、是否進行中、怎麼停、離多遠算走開
+    var GAMES = [
+      { id: 'hr', re: /全壘打大賽/, on: function () { return window.__G71 && __G71.on() === 'hr'; }, stop: function () { __G71.stop(); }, x: 0, z: 745, far: 12, name: '全壘打大賽' },
+      { id: 'catch', re: /外野接球挑戰/, on: function () { return window.__G71 && __G71.on() === 'catch'; }, stop: function () { __G71.stop(); }, x: 0, z: 813, far: 75, name: '外野接球挑戰' },
+      { id: 'infield', re: /內野守備挑戰/, on: function () { return window.__G77 && shown(document.getElementById('escon-if77-hud')); }, stop: function () { __G77.stop(); }, x: 11, z: 778, far: 50, name: '內野守備挑戰' },
+      { id: 'mound', re: /投手丘三振挑戰/, on: function () { return window.__G80 && __G80.on(); }, stop: function () { __G80.stop(); }, x: 0, z: 763, far: 60, name: '投手丘三振挑戰' },
+      { id: 'run', re: /拿碼錶挑戰跑壘一圈/, on: function () { return window.__RUN47 && __RUN47.runActive; }, stop: function () {
+        __RUN47.runActive = false; (__RUN47.baseBeacons || []).forEach(function (b) { b.visible = false; });
+      }, x: 0, z: 764, far: 48, name: '跑壘計時' },
+      { id: 'swing', re: /我要打擊！/, on: function () { return false; }, stop: function () {}, x: 0, z: 745, far: 99, name: '' }   // 開始時也要先收掉別的
+    ];
+    function endOthers(except, tell) {
+      GAMES.forEach(function (g) {
+        if (g === except) return;
+        try { if (g.on()) { g.stop(); S.ended.push(g.id); if (tell) say('「' + g.name + '」先結束囉！'); } } catch (e) {}
+      });
+    }
+    S.endAll = function () { endOthers(null, false); };
+
+    // ---- 1. 開始新的之前，先收掉舊的 ----
+    var wrapped = [];
+    function wrapStarts() {
+      things.forEach(function (t) {
+        if (wrapped.indexOf(t) >= 0 || !inEs(t.x, t.z)) return;
+        var l = ''; try { l = String(t.label()); } catch (e) {}
+        for (var i = 0; i < GAMES.length; i++) if (GAMES[i].re.test(l)) {
+          (function (g, go0) { t.go = function () { endOthers(g, false); return go0.apply(this, arguments); }; })(GAMES[i], t.go);
+          wrapped.push(t); return;
+        }
+      });
+    }
+
+    // ---- 2. 傳送離開時先結束（要在傳送之前，不然打擊區的鎖定會把人拉回來） ----
+    var tp167 = tpTo;
+    tpTo = function (x, z) {
+      try {
+        var a = window.__G71 && __G71.anchor && __G71.anchor();
+        GAMES.forEach(function (g) {
+          if (!g.on()) return;
+          if (g.id === 'hr' && a && Math.hypot(x - a.x, z - a.z) < 3) return;
+          if (Math.hypot(x - g.x, z - g.z) > g.far) { g.stop(); S.ended.push(g.id); }
+        });
+      } catch (e) {}
+      return tp167.apply(this, arguments);
+    };
+
+    // ---- 揮棒時：不挑互動點（避免按 E 又開了別的） ----
+    var batting = false, busy = false, find167 = findNear;
+    findNear = function () { return busy ? null : find167(); };
+
+    // ---- 揮棒時：把比賽中的打者、捕手先收起來（站在同一個打擊區，會擋住投手和球） ----
+    var hid = [];
+    function hideBatters(on) {
+      if (!on) { hid.forEach(function (o) { o.visible = true; }); hid = []; return; }
+      try {
+        var box = new THREE.Box3(), v = new THREE.Vector3(), me = kids.map(function (k) { return k.g; });
+        (function walk(o, d) {
+          if (!o.visible || me.indexOf(o) >= 0 || hid.length > 6) return;
+          if (d > 0 && (o.isGroup || o.type === 'Object3D') && o.children.length > 1) {
+            o.getWorldPosition(v);
+            if (Math.hypot(v.x, v.z - 745) < 3.4) {
+              box.setFromObject(o); box.getSize(v);
+              if (v.y > 1.1 && v.y < 3.2 && v.x < 3 && v.z < 3) { hid.push(o); o.visible = false; return; }
+            }
+          }
+          if (d < 5) o.children.slice().forEach(function (c) { walk(c, d + 1); });
+        })(scene, 0);
+      } catch (e) {}
+      S.hid = hid.length;
+    }
+
+    // ---- 4. 版面 ----
+    var st = document.createElement('style'); st.id = 'v167-style';
+    st.textContent = [
+      'body.v54-mobile.v167-busy #v69ToolBar,body.v54-mobile.v167-busy #swap,body.v54-mobile.v167-busy #act{clip-path:inset(50%)!important;pointer-events:none!important}',
+      'body.v167-busy #prompt,body.v167-busy #v166-next{clip-path:inset(50%)!important}',
+      'body.v165-escon:not(.v54-mobile) .v167-card{top:226px!important}',
+      'body.v167-bat:not(.v54-mobile) #v160-toast-dock{bottom:176px!important}',
+      'body.v167-bat.v54-mobile #stick,body.v167-bat.v54-mobile #swap,body.v167-bat.v54-mobile #act{clip-path:inset(50%)!important;pointer-events:none!important}',
+      'body.v54-mobile.v165-escon .v167-card{top:calc(env(safe-area-inset-top,0px) + 164px)!important;right:8px!important;max-width:190px!important}',
+      'body.v54-mobile.v165-escon #escon-baseball-ui-v71 .v167-card{margin-top:22px!important}',   // 別的版本用行內樣式把 top 釘在 142px
+      // 導覽（手機）
+      'body.v54-mobile .v167-tbar{top:calc(env(safe-area-inset-top,0px) + 164px)!important;left:8px!important;right:8px!important;transform:none!important;padding:5px 8px!important;gap:6px!important;border-width:2px!important;justify-content:space-between;box-sizing:border-box!important}',
+      'body.v54-mobile .v167-tbar>div{gap:3px!important}',
+      'body.v54-mobile .v167-tbar>div>div{width:29px!important;height:32px!important;font-size:18px!important}',
+      'body.v54-mobile .v167-tbar button{padding:7px 9px!important;font-size:13px!important;margin-left:0!important;white-space:nowrap}',
+      'body.v54-mobile.v167-tour #escon-v116-tour-arrow{top:calc(env(safe-area-inset-top,0px) + 216px)!important}',
+      'body.v54-mobile .v167-bub{top:calc(env(safe-area-inset-top,0px) + 270px)!important;left:50%!important;padding:7px 12px!important;border-width:3px!important;font-size:14px!important;line-height:1.4!important;width:300px!important;max-width:calc(100vw - 24px)!important;box-sizing:border-box!important}',
+      'body.v54-mobile .v167-bub>div{font-size:14px!important;line-height:1.4!important}',
+      'body.v54-mobile .v167-pop{bottom:262px!important;left:calc(50% - 26px)!important;width:max-content!important;max-width:calc(100vw - 76px)!important;box-sizing:border-box!important;padding:6px 14px!important;font-size:14px!important}',
+      'body.v54-mobile .v167-pop>span:first-child{font-size:28px!important}',
+      'body.v54-mobile #jio-v139-tour-subtitle-bar{bottom:calc(262px + env(safe-area-inset-bottom,0px))!important;left:8px!important;transform:none!important;width:calc(100vw - 72px)!important;box-sizing:border-box!important;padding:6px 10px!important}',
+      'body.v54-mobile #jio-v139-tour-subtitle-text{font-size:13px!important;line-height:1.35!important}',
+      // 導覽中，對話框已經有同樣的字，不用再顯示一次字幕條
+      'body.v167-tour #jio-v139-tour-subtitle-bar{clip-path:inset(50%)!important;pointer-events:none!important}',
+      '@media (max-height:500px) and (orientation:landscape){',
+      '  body.v54-mobile.v165-escon:not(.v167-busy) #escon-minimap-73{right:calc(136px + env(safe-area-inset-right,0px))!important}',
+      '  body.v54-mobile.v165-escon .v167-card{top:calc(env(safe-area-inset-top,0px) + 150px)!important}',
+      '  body.v54-mobile .v167-tbar{top:calc(env(safe-area-inset-top,0px) + 56px)!important;left:50%!important;right:auto!important;transform:translateX(-50%)!important}',
+      '  body.v54-mobile.v167-tour #escon-v116-tour-arrow{top:calc(env(safe-area-inset-top,0px) + 106px)!important}',
+      '  body.v54-mobile .v167-bub{top:calc(env(safe-area-inset-top,0px) + 158px)!important}',
+      '  body.v54-mobile .v167-pop,body.v54-mobile #jio-v139-tour-subtitle-bar{bottom:64px!important}',
+      '}'
+    ].join('\n');
+    document.head.appendChild(st);
+
+    var ui71 = null, tour = false, saved = null, acc = 0, scanned = false, scanT = 0;
+    function tagPanels() {
+      ui71 = document.getElementById('escon-baseball-ui-v71');
+      if (ui71 && ui71.children[0]) ui71.children[0].classList.add('v167-card');
+      var h = document.getElementById('escon-if77-hud'); if (h) h.classList.add('v167-card');
+      var m = document.querySelector('[data-v78="score"]'); if (m) m.classList.add('v167-card');
+      var t = document.getElementById('escon-v63-tour-ui');
+      if (t && t.children.length >= 3) { t.children[0].classList.add('v167-bub'); t.children[1].classList.add('v167-tbar'); t.children[2].classList.add('v167-pop'); }
+    }
+
+    var prev = window.__moreTick2;
+    window.__moreTick2 = function (dt, t) {
+      if (prev) prev(dt, t);
+      try {
+        var x = pos.x, z = pos.z, here = inEs(x, z);
+        if (here || saved) {
+          // ---- 3. 本壘附近：鏡頭最遠只退到看台前（z＝739.5） ----
+          var lim = Infinity;
+          if (here && z > 740 && z < 760 && Math.abs(x) < 16) {
+            var back = -Math.cos(yaw) * Math.cos(pitch);
+            if (back > 0.15) lim = Math.max(3.4, (z - 739.5) / back);
+          }
+          if (dist > lim) { if (saved === null) saved = dist; dist = lim; }
+          else if (saved !== null && lim > dist + 0.05) { dist = Math.min(saved, lim); if (dist >= saved) saved = null; }
+        }
+        acc += Math.min(dt, 0.1); if (acc < 0.2) return; acc = 0;
+        if (here && !scanned) { scanT += 0.2; if (scanT > 0.5) { scanned = true; wrapStarts(); } }
+        if (here || batting || tour) tagPanels();
+        var b = !!(ui71 && shown(ui71.children[1]));
+        if (b !== batting) {
+          batting = b; document.body.classList.toggle('v167-bat', b); hideBatters(b);
+          if (b) { yaw = Math.PI - 0.13; pitch = 0.3; }   // 站在打者斜後方，投手和球都看得到
+        }
+        if (batting) hid.forEach(function (o) { if (o.visible) o.visible = false; });
+        var bz = b || !!(GAMES[3].on() && Math.hypot(x, z - 763) < 8);
+        if (bz !== busy) { busy = bz; document.body.classList.toggle('v167-busy', bz); }
+        var tr = !!(window.__TOUR63 && __TOUR63.active);
+        if (tr !== tour) { tour = tr; document.body.classList.toggle('v167-tour', tr); }
+        for (var i = 0; i < GAMES.length; i++) {
+          var g = GAMES[i];
+          if (g.on() && (!here || Math.hypot(x - g.x, z - g.z) > g.far)) { g.stop(); S.ended.push(g.id); say('走得有點遠了，「' + g.name + '」先結束囉！'); }
+        }
       } catch (e) {}
     };
   } catch (e) {}
