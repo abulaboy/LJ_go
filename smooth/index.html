@@ -116192,6 +116192,121 @@ try {
   } catch (e) {}
 })();
 
+// ===== 第 168 版：走路不卡門框，「球場館內」改到真正的球場裡（Claude 撰寫） =====
+// 1. 「去哪裡 → 北海道球場館內」原本去的是另一個獨立的舊場地（長得不像、正前方一整面牆走不過去）；
+//    現在到真正球場的草地中央，面向看台。舊場地還在程式裡，只是沒有入口了。
+// 2. 走廊進主臥會卡住：第 128 版的「門口吸附」連「只是從門旁邊走過去」也會把人往門中間拉，拉得比走路還快，
+//    所以經過書房門口就一直被拉回去。改成：一發現被拉到走不動，就先放開半秒讓人走過去。
+//    另外門會自動開，沿著走廊走、只歪一點點就會滑進旁邊的門洞、頂在門框上；改成沿著牆走時當作門是關的，轉過去才進門。
+// 3. 被門框、牆角、桌角勾到時，旁邊 0.6 公尺內有空隙就自動滑過去（正面撞牆照舊停住）。網址加 ?noslide168=1 關掉。
+(function () {
+  try {
+    var S = window.__v168 = { version: 168, slides: 0 };
+
+    // ---- 1. 球場館內 ----
+    try {
+      var IN = { ax: 0, az: 796, ah: Math.PI, msg: '走進球場裡面了！現在站在草地中間，前面是投手丘和本壘，四周都是看台。' };
+      VEN.esconIn.msg = IN.msg;
+      // 第 142b 版會再把位置改回舊場地，這裡鎖住
+      ['ax', 'az', 'ah'].forEach(function (k) { Object.defineProperty(VEN.esconIn, k, { get: function () { return IN[k]; }, set: function () {}, configurable: true }); });
+      things.forEach(function (t) {
+        if (t.z < 630 || t.z > 700) return;
+        var l = ''; try { l = String(t.label()); } catch (e) {}
+        if (/^走進【北海道球場館內】/.test(l)) t.label = function () { return '走進球場裡面（草地中間）'; };
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('#goList button'), function (b) { if (/北海道球場館內/.test(b.textContent)) b.textContent = '🏟️ 北海道棒球場裡面（草地）'; });
+    } catch (e) {}
+
+    if (/[?&]noslide168=1/.test(location.search)) return;
+
+    // ---- 2. 門口吸附：平常照舊，被拉到走不動時放開一下 ----
+    var funnel = window.__jioDoorFunnelV128, mine = false, pulled = false, avg = 1, letGo = 0, hold = 0;
+    if (typeof funnel === 'function') window.__jioDoorFunnelV128 = function (p, ox, oz, h) {
+      if (!mine) return funnel(p, ox, oz, h);
+      if (letGo > 0) return;
+      var x = p.x, z = p.z;
+      funnel(p, ox, oz, h);
+      pulled = Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-4;
+    };
+
+    var doors168 = (window.__JIO_DOORWAYS_V128 || []).filter(function (d) { return /^home_/.test(d.id) && d.w <= 1; });
+    // 沿著牆走（歪不到 25 度）經過開著的門：留在牆的這一邊
+    function pass(p, x0, z0, ux, uz) {
+      for (var i = 0; i < doors168.length; i++) {
+        var d = doors168[i], zz = d.axis === 'z', n0 = zz ? x0 - d.x : z0 - d.z, n1 = zz ? p.x - d.x : p.z - d.z, t = zz ? p.z - d.z : p.x - d.x;
+        if (Math.abs(t) > d.w / 2 + 0.25 || Math.abs(n0) < 0.2 || Math.abs(n0) > 0.6) continue;
+        var un = zz ? ux : uz, ut = zz ? uz : ux, s = n0 > 0 ? 1 : -1;
+        if (un * s >= 0 || Math.abs(un) > Math.abs(ut) * 0.46 || n1 * s >= 0.26) continue;
+        var n = s * Math.min(0.26, Math.abs(n0));
+        if (zz) p.x = d.x + n; else p.z = d.z + n;
+        return;
+      }
+    }
+
+    // ---- 3. 走路 ----
+    var R = 0.2;
+    var nearC = [];
+    function gather(x, z) { nearC.length = 0; for (var i = 0; i < colliders.length; i++) { var c = colliders[i]; if (c.on && c.x0 < x + 1.1 && c.x1 > x - 1.1 && c.z0 < z + 1.1 && c.z1 > z - 1.1) nearC.push(c); } }
+    function free(x, z, h, r) {
+      r = r || R;
+      for (var i = 0; i < nearC.length; i++) {
+        var c = nearC[i];
+        if ((c.top !== undefined && h >= c.top - 0.06) || (c.bot !== undefined && c.bot > h + 1.75)) continue;
+        var dx = x - Math.max(c.x0, Math.min(c.x1, x)), dz = z - Math.max(c.z0, Math.min(c.z1, z));
+        if (dx * dx + dz * dz < r * r - 1e-4) return false;
+      }
+      return true;
+    }
+    var lastX = null, lastZ = null, prevAt = 0, det = null, collide168 = collide;
+
+    collide = function (p, h) {
+      if (p !== pos) return collide168.apply(this, arguments);
+      h = h || 0;
+      var x0 = lastX, z0 = lastZ, wx = p.x, wz = p.z, r, now;
+      mine = true; pulled = false;
+      try { r = collide168.apply(this, arguments); } finally { mine = false; }
+      now = performance.now();
+      try {
+        var gap = now - prevAt; prevAt = now;
+        if (x0 !== null && gap < 1500) {
+          var vx = wx - x0, vz = wz - z0, L = Math.hypot(vx, vz);
+          if (L > 0.003 && L < 0.6) {
+            var ux = vx / L, uz = vz / L; if (avg > 0.25) pass(p, x0, z0, ux, uz);     // 已經頂到底走不動時就讓他進門
+            var prog = (p.x - x0) * ux + (p.z - z0) * uz, m;
+            // 已經在繞：方向差不多就繞完再往前，不然會滑出來又走回去
+            if (det && (det.ux * ux + det.uz * uz < 0.92 || det.left <= 0.005)) det = null;
+            if (!det && !pulled && prog < L * 0.55) {
+              gather(x0, z0);
+              var side = [true, true], rs = free(x0, z0, h) ? R : 0.15;
+              for (var s = 0.06; s <= 0.62 && !det; s += 0.07) for (var k = 0; k < 2 && !det; k++) {
+                if (!side[k]) continue;
+                var sg = k ? 1 : -1, sx = x0 - uz * s * sg, sz = z0 + ux * s * sg;
+                if (!free(sx, sz, h, rs)) { side[k] = false; continue; }     // 側邊走不過去，這一邊不用再試
+                // 從那裡往前 0.4 公尺都是通的，才繞過去
+                if (free(sx + ux * 0.13, sz + uz * 0.13, h) && free(sx + ux * 0.27, sz + uz * 0.27, h) && free(sx + ux * 0.4, sz + uz * 0.4, h)) det = { ux: ux, uz: uz, px: -uz * sg, pz: ux * sg, left: s + 0.03 };
+              }
+              if (det) S.slides++;
+            }
+            if (det) {
+              gather(x0, z0);
+              m = Math.min(det.left, L * 0.9);
+              if (free(x0 + det.px * m, z0 + det.pz * m, h, free(x0, z0, h) ? R : 0.15)) { p.x = x0 + det.px * m; p.z = z0 + det.pz * m; det.left -= m; }
+              else det = null;
+            }
+            // 有沒有真的在前進（取一小段時間的平均，拉來拉去的也算沒前進）
+            avg += (Math.max(-1, Math.min(1, ((p.x - x0) * ux + (p.z - z0) * uz) / L)) - avg) * 0.15;
+            if (letGo > 0) { if (--letGo === 0) hold = 30; }
+            else if (hold > 0) hold--;
+            else if (pulled && avg < 0.3) { letGo = 30; S.letGo = (S.letGo || 0) + 1; }
+          } else { det = null; if (L <= 0.003) { avg = 1; letGo = hold = 0; } }
+        }
+      } catch (e) {}
+      lastX = p.x; lastZ = p.z;
+      return r;
+    };
+  } catch (e) {}
+})();
+
 })();
 </script>
 <script>
