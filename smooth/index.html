@@ -116785,7 +116785,7 @@ try {
   try {
     var st = document.createElement('style'); st.id = 'v171-style';
     st.textContent = '#jio-flow-link,#jio-v86-go-office-btn,#jio-go-office-btn,#jio-v98-go-section,#v85-go-jio-item,#jio-v119-fpv-btn,#jio-v119-tray-fpv{display:none!important}' +
-      '#v171-go-jio{display:block!important}body.v171-tray #v85-quick-go-btn{display:none!important}' +
+      '#v171-go-jio{display:block!important}#v171-go-jio::after{content:"🏢 BEBENO 公司"}body.v171-tray #v85-quick-go-btn{display:none!important}' +
       '#v171-view{position:fixed;z-index:9992;top:calc(env(safe-area-inset-top,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 10px);display:flex;padding:3px;border-radius:999px;background:rgba(15,23,42,.92);border:2px solid #ffd166;box-shadow:0 3px 10px rgba(0,0,0,.4)}' +
       '#v171-view button{all:unset;box-sizing:border-box;cursor:pointer;height:32px;padding:0 12px;border-radius:999px;color:#dbe4f0;font:700 14px/32px "Noto Sans TC",sans-serif;white-space:nowrap;touch-action:manipulation}' +
       '#v171-view button[aria-pressed=true]{background:#ffd166;color:#1b2433}#v171-view button:focus-visible{outline:3px solid #66ccff}' +
@@ -116800,7 +116800,7 @@ try {
     document.body.appendChild(vw); sync();
     var gl = document.getElementById('goList');
     if (gl) {
-      var jb = document.createElement('button'); jb.type = 'button'; jb.id = 'v171-go-jio'; jb.className = 'tbtn pickb'; jb.textContent = '🏢 BEBENO 公司';
+      var jb = document.createElement('button'); jb.type = 'button'; jb.id = 'v171-go-jio'; jb.className = 'tbtn pickb'; jb.setAttribute('aria-label', 'BEBENO 公司');      // 第 176 版：字改用樣式顯示；按鈕裡有公司名稱的話，舊版會當成重複的刪掉（在球場打開清單時就會不見）
       jb.onclick = function () { var gp = document.getElementById('goPanel'); if (gp) gp.hidden = true; tpTo(-7.3, 9.6, 0); say('到 BEBENO 公司的走廊了。'); };
       var putJb = function () { var l = document.getElementById('goList'); if (l && jb.parentNode !== l) l.appendChild(jb); };   // 清單會被舊版重建，不見了就補回去
       putJb(); setInterval(putJb, 700);
@@ -117413,7 +117413,9 @@ try {
       { n: '客廳電視', p: [10.6, 1.51, 5.2], w: 1.56, h: 0.86, ry: 0, far: 17, at: [10.4, 6.7] },
       { n: '客房電視', p: [203.3, 1.35, 0.1], w: 1.2, h: 0.68, ry: 0, far: 16, at: [203.3, 1.9] },
       { n: '大會議室螢幕', p: [-1.35, 1.65, 11.6], w: 2.24, h: 1.26, ry: -Math.PI / 2, far: 15, at: [-1.85, 11.6] },
-      { n: '球場大螢幕', p: [0, 23, 880], w: 23, h: 12.94, ry: Math.PI, far: 260, at: [18.6, 755.4], hit: 14 },
+      { n: '球場大螢幕', p: [0, 23, 880], w: 23, h: 12.94, ry: Math.PI, far: 260, at: [18.6, 755.4], hit: 14,
+        // 第 176 版：場內往哪邊看都有。中央看不到時，換到兩側大螢幕播（同一個播放器搬過去，不用重新載入）
+        alts: [{ p: [-85.6, 24, 778], w: 27, h: 15.2, ry: Math.PI / 2 }, { p: [85.6, 24, 778], w: 27, h: 15.2, ry: -Math.PI / 2 }, { p: [-85.6, 24, 820], w: 27, h: 15.2, ry: Math.PI / 2 }, { p: [85.6, 24, 820], w: 27, h: 15.2, ry: -Math.PI / 2 }] },
       { n: '美食街電視', p: [-27, 1.95, 709.41], w: 2.74, h: 1.54, ry: 0, far: 45, at: [-27, 711.4] }
     ];
     var IW = 960, IH = 540;
@@ -117447,12 +117449,35 @@ try {
         T.done = true; var d = new THREE.Vector3(-Math.sin(T.ry), 0, -Math.cos(T.ry)), o = new THREE.Vector3(T.p[0] - d.x * T.hit, T.p[1], T.p[2] - d.z * T.hit); ray175.set(o, d); ray175.far = T.hit * 2;
         var root = VGRP.escon || scene, h = ray175.intersectObject(root, true).filter(function (q) { return q.object.visible && q.object.isMesh; })[0]; if (h) { T.p[0] = h.point.x - d.x * 0.12; T.p[2] = h.point.z - d.z * 0.12; } S.hit = h && [h.point.x, h.point.y, h.point.z];
       }
-      hole.position.set(T.p[0], T.p[1], T.p[2]); hole.rotation.set(0, T.ry, 0); hole.scale.set(T.w, T.h, 1); hole.updateMatrixWorld(true);
+      put(T);
+    };
+    var spot = null, v3 = new THREE.Vector3(), chk = 0;
+    var put = function (T) {
+      spot = T; hole.position.set(T.p[0], T.p[1], T.p[2]); hole.rotation.set(0, T.ry, 0); hole.scale.set(T.w, T.h, 1); hole.updateMatrixWorld(true);
     };
     var m4 = new THREE.Matrix4(), css = '', shown = false, gone = 0, vol = -1;
+    var seen = function (Q, cam) {                      // 這塊螢幕現在在不在畫面裡、是不是正面
+      var fx = Math.sin(Q.ry), fz = Math.cos(Q.ry), dx = cam.position.x - Q.p[0], dz = cam.position.z - Q.p[2], d = Math.hypot(dx, dz) || 1;
+      if ((dx * fx + dz * fz) / d < 0.2) return false;
+      v3.set(Q.p[0], Q.p[1], Q.p[2]).applyMatrix4(cam.matrixWorldInverse); if (v3.z > -1) return false; v3.applyMatrix4(cam.projectionMatrix); return Math.abs(v3.x) < 0.9 && Math.abs(v3.y) < 0.95;
+    };
+    var pick = function (T, cam) {
+      if (!T.alts || performance.now() - chk < 250) return; chk = performance.now();
+      if (seen(T, cam)) { if (spot !== T) put(T); return; }
+      if (spot !== T && seen(spot, cam)) return;
+      for (var i = 0; i < T.alts.length; i++) if (seen(T.alts[i], cam)) { put(T.alts[i]); return; }
+    };
+    var face = function (T) {                           // 打開時螢幕不在眼前，就把鏡頭轉過去
+      try {
+        if (T.alts && (pos.z < 735 || Math.abs(pos.x) > 70 || pos.z > 862)) { tpTo(0, 752, 0); yaw = Math.PI; pitch = 0.04; dist = 6; return; }      // 在看台底下看不到，帶到場內
+        if (seen(T, camera)) return;
+        var dx = T.p[0] - pos.x, dz = T.p[2] - pos.z; A.heading = Math.atan2(dx, dz); yaw = Math.atan2(-dx, -dz); pitch = T.alts ? 0.04 : 0.12; dist = T.alts ? 6 : 3;
+      } catch (e) {}
+    };
     var align = function (cam) {
       if (!S.on || S.full) return;
-      var T = TVS[S.tv], r = cv.getBoundingClientRect(), w = r.width, h = r.height;
+      pick(TVS[S.tv], cam);
+      var r = cv.getBoundingClientRect(), w = r.width, h = r.height;
       hole.updateMatrixWorld(true); m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(hole.matrixWorld);
       var e = m4.elements, q = function (k) { return [e[k] * 0.5 * w + e[k + 3] * 0.5 * w, -e[k + 1] * 0.5 * h + e[k + 3] * 0.5 * h, e[k + 3]]; };
       var X = q(0), Y = q(4), O = q(12), a = 1 / IW, b = -1 / IH, i;           // 螢幕上的點 = X*(x/IW-.5) + Y*(.5-y/IH) + O
@@ -117473,7 +117498,7 @@ try {
     var ui = function () { nm.textContent = CH[S.ch][0]; bs.textContent = S.loud ? '🔊 有聲音' : '🔇 開聲音'; bs.classList.toggle('hot', S.loud); bf.textContent = S.full ? '⬜ 變小' : '⬜ 放大'; rc.classList.toggle('full', S.full); };
     var zap = function (d) { S.ch = (S.ch + d + CH.length) % CH.length; load(); ui(); };
     var show = function (v) { if (shown === v) return; shown = v; hole.visible = v; layer.classList.toggle('on', v); rc.hidden = !v; if (v && !box.firstChild) load(); };
-    var on = function (i) { var same = S.on && S.tv === i; S.tv = i; S.on = true; gone = 0; rc.classList.remove('small'); foldAt = performance.now() + 7000; place(TVS[i]); css = ''; show(true); if (!same) say('📺 ' + TVS[i].n + '打開了！可以邊走邊看，用遙控器換台、開聲音。'); ui(); };
+    var on = function (i) { var same = S.on && S.tv === i; S.tv = i; S.on = true; gone = 0; rc.classList.remove('small'); foldAt = performance.now() + 7000; place(TVS[i]); css = ''; show(true); if (!same) face(TVS[i]); if (!same) say('📺 ' + TVS[i].n + '打開了！可以邊走邊看，用遙控器換台、開聲音。'); ui(); };
     var off = function () { S.on = false; S.loud = false; if (S.full) { S.full = false; layer.classList.remove('full'); } show(false); box.innerHTML = ''; };
     S.turnOn = on; S.turnOff = off; S.tvs = TVS;
 
@@ -117496,6 +117521,20 @@ try {
       } catch (e) { S.err = String(e); }
     };
   } catch (e) { if (window.__v175) window.__v175.err = String(e && e.stack || e).slice(0, 300); }
+})();
+
+// ===== 第 176 版：公司按鈕不再消失、球場大螢幕打開就看得到、公開版（Claude 撰寫） =====
+// 公司按鈕改在第 171 版那一段、大螢幕改在第 175 版那一段；公開版（家裡進不去）由 tools/make_public.js 產生。
+(function () {
+  'use strict';
+  try {
+    var st = document.createElement('style');       // 手機上打開「去哪裡」時，右邊那排圓按鈕先收起來，不要蓋住清單
+    st.textContent = 'body.v171-picking #jio-v139-tour-subtitle-bar,body.v176-go #jio-v139-tour-subtitle-bar{display:none!important}@media (hover:none),(max-width:560px){body.v176-go #v69ToolBar,body.v176-go #v69VehicleBtn,body.v176-go #v69RoofBtn,body.v176-go #v174-btns{visibility:hidden!important}}';
+    document.head.appendChild(st);
+    var g = document.getElementById('goPanel'), f = function () { document.body.classList.toggle('v176-go', !!g && !g.hidden); };
+    if (g) { new MutationObserver(f).observe(g, { attributes: true, attributeFilter: ['hidden'] }); f(); }
+    window.__v176 = { version: 176 };
+  } catch (e) {}
 })();
 
 })();
