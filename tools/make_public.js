@@ -38,7 +38,7 @@ must('家裡走走 最新更新', '網站最新更新'); s = s.split('家裡走�
 must('、走出家門對面就是 BEBENO 公司', ''); must("say('回到家裡客廳。')", "say('回到 BEBENO 公司。')", true); must("['home','🏠 家（客廳）'],", '');
 must("panel(0,'家',", "panel(0,'公司',"); must("DNAME={home:'家'", "DNAME={home:'公司'"); must("'客廳有聖誕樹喔' : '客廳的聖誕樹下有今天的禮物'", "'大家都戴上聖誕帽了' : '大家都戴上聖誕帽了'");
 must('async function netStart(){', "async function netStart(){netStatus('線上：公開版不連線');return;");
-must('</head>', '<meta name="robots" content="noindex"></head>');
+must('</head>', '<link rel="canonical" href="https://bebenogo.com/play/"><meta property="og:url" content="https://bebenogo.com/play/"></head>');
 
 s = s.split('家・16 樓').join('16 樓電梯廳').split('歡迎回家').join('四處逛逛吧').split('🏠 回家').join('🏢 回公司');
 
