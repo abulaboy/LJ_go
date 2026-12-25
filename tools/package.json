@@ -2,6 +2,12 @@
   "name": "jiazou-test",
   "private": true,
   "description": "家裡走走 自動測試工具（Playwright）",
-  "scripts": { "test": "node run.js ../index.html scenarios/smoke.js" },
-  "devDependencies": { "playwright": "^1.48.0", "three": "0.149.0" }
+  "scripts": {
+    "test": "node run.js ../index.html scenarios/smoke.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.48.0",
+    "three": "0.149.0"
+  }
 }

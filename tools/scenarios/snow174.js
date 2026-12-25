@@ -6,7 +6,7 @@ module.exports = async (p) => {
   await W(6000);
   ok('雪季有開、沒有錯誤', await E(() => __v174.on && !__v174.err));
   await E(() => { document.getElementById('goPanel').hidden = false; }); await W(900);
-  ok('去哪裡有溜冰場', await E(() => document.getElementById('v174-go').offsetWidth > 0)); await E(() => { document.getElementById('goPanel').hidden = true; });
+  ok('去哪裡有溜冰場', await E(() => document.getElementById('v174-go').offsetWidth > 0)); await E(() => { document.getElementById('goPanel').hidden = true; }); await W(1500);
   const cover = await E(() => [...document.querySelectorAll('#v174-btns button')].map(b => { const r = b.getBoundingClientRect(); return [[8, 8], [r.width - 8, r.height - 8], [r.width / 2, r.height / 2]].map(q => { const e = document.elementFromPoint(r.x + q[0], r.y + q[1]); return b.contains(e) ? 1 : (e && (e.id || e.className || e.tagName)) + ''; }); }));
   ok('兩顆按鈕沒有被擋住', cover.length === 2 && cover.flat().every(v => v === 1), cover);
   const b = await E(() => { const q = document.querySelectorAll('#v174-btns button'); q[1].click(); const a = __v174.thrown; q[0].click(); const h = __v174.held; q[1].click(); return [a, h, __v174.thrown, __v174.held]; });
