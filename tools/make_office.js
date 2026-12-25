@@ -21,15 +21,15 @@ const head = '<style id="jio-office-css">' + HIDE.join(',') + '{display:none!imp
   '@media (max-width:560px){#jio-office-badge{font-size:11px}}' +
   '#jio-office-load{position:fixed;inset:0;z-index:2147483647;background:#2b1a10;color:#ffe7b0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;font:600 16px system-ui,sans-serif;transition:opacity .4s}' +
   '</style>';
-const coverHtml = '<div id="jio-office-load"><div style="font-size:40px">🏢</div><div>JIO 辦公室載入中…</div></div>';
+const coverHtml = '<div id="jio-office-load"><div style="font-size:40px">🏢</div><div>BEBENO 公司載入中…</div></div>';
 
 const office = `<script>/* JIO 辦公室體驗版（tools/make_office.js 產生，不要手改） */
 (function(){
-var GO='🏢 JIO 公司辦公室（16 樓西側）';
+var GO='🏢 BEBENO 公司';
 var ROOMS=null,BOX=null,last=null,state=0,hidden=[],lastScan=0,lastToast=0;
 var cover=document.getElementById('jio-office-load');
-document.title='JIO 辦公室｜家裡走走';
-var badge=document.createElement('div');badge.id='jio-office-badge';badge.textContent='JIO 辦公室體驗版';document.body.appendChild(badge);
+document.title='BEBENO 公司｜家裡走走';
+var badge=document.createElement('div');badge.id='jio-office-badge';badge.textContent='BEBENO 公司體驗版';document.body.appendChild(badge);
 addEventListener('keydown',function(e){var k=(e.key||'').toLowerCase();if(k==='q'||k==='v'||k==='r'||k==='t'){e.stopImmediatePropagation();e.preventDefault()}},true);
 function rects(){var J=window.__JIO;if(!J||!J.rooms)return null;var out=[];for(var k in J.rooms){var m=J.rooms[k].m||[];for(var i=0;i<m.length;i++)out.push(m[i])}return out.length?out:null}
 function inside(p){for(var i=0;i<ROOMS.length;i++){var r=ROOMS[i];if(p[0]>=r[0]-0.35&&p[0]<=r[2]+0.35&&p[1]>=r[1]-0.35&&p[1]<=r[3]+0.35)return true}return false}
@@ -47,7 +47,7 @@ function hideOutside(){var sc=window.__smoothScene;if(!sc||!window.THREE)return;
   if(!inRoom){o.visible=false;hidden.push(o)}});
 }
 function reveal(){requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){if(!cover)return;cover.style.opacity='0';setTimeout(function(){cover.remove();cover=null},500)},600)})})}
-function toast(t){var now=Date.now();if(now-lastToast<3000)return;lastToast=now;badge.textContent=t;setTimeout(function(){badge.textContent='JIO 辦公室體驗版'},2500)}
+function toast(t){var now=Date.now();if(now-lastToast<3000)return;lastToast=now;badge.textContent=t;setTimeout(function(){badge.textContent='BEBENO 公司體驗版'},2500)}
 setInterval(function(){
  var tt=document.getElementById('toast');if(tt){var bad=/換人|全家|客廳/.test(tt.textContent);if(bad!==!!tt.__offHidden){tt.__offHidden=bad;tt.style.visibility=bad?'hidden':''}}
  var skip=Array.prototype.find.call(document.querySelectorAll('button'),function(x){return x.textContent.indexOf('先不選')>=0&&x.offsetParent});if(skip)skip.click();
@@ -75,7 +75,7 @@ out = out.replace(/<\/head>/i, (h) => head + h);
 out = out.replace(/<body[^>]*>/i, (b) => b + coverHtml);
 const i = out.lastIndexOf('</body>');
 out = i >= 0 ? out.slice(0, i) + office + '\n' + out.slice(i) : out + office;
-out = out.replace(/<title>[^<]*<\/title>/, '<title>JIO 辦公室｜家裡走走</title>');
+out = out.replace(/<title>[^<]*<\/title>/, '<title>BEBENO 公司｜家裡走走</title>');
 fs.mkdirSync(path.join(root, 'office'), { recursive: true });
 fs.writeFileSync(path.join(root, 'office', 'index.html'), out);
 console.log('已產生 office/index.html', out.length, 'chars');
