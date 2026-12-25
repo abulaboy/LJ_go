@@ -154,7 +154,7 @@ THREE.WebGLRenderer.prototype=R.prototype;})();
 'use strict';
 const H=2.8, T=0.12;
 const canvas=document.getElementById('c'), stage=document.getElementById('stage');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});   // alpha：第 175 版電視直播要用
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
@@ -117397,6 +117397,105 @@ try {
       return rr.apply(this, arguments);
     };
   } catch (e) { if (window.__v174) window.__v174.err = String(e && e.stack || e).slice(0, 300); }
+})();
+
+// ===== 第 175 版：直播真的播在電視機上，邊走邊看得到（Claude 撰寫） =====
+// 做法：3D 畫面在電視螢幕的位置挖一個透明的洞，YouTube 播放器墊在畫布後面、每一格照鏡頭角度變形貼齊；
+// 前面有人、沙發、牆壁時，畫布會自然蓋住它。舊區塊只改一行：第 1 版建立 renderer 時多了 alpha:true（畫布才能透明）。
+(function () {
+  'use strict';
+  try {
+    var S = window.__v175 = { version: 175, on: false, tv: -1, ch: 0, loud: false, full: false };
+    renderer.setClearAlpha(1);
+    var CH = [['公視新聞', 'UCexpzYDEnfmAvPSfG4xbcjA'], ['中視新聞', 'UCmH4q-YjeazayYCVHHkGAMA'], ['NHK 世界台', 'UCSPEjw8F2nQDtmUKPFNF7_A'], ['德國 DW', 'UCknLrEdhRCp1aegoMqRaCZg'], ['法國 24', 'UCQfwfsi5VrQ8yKZ-UWmAEFg'], ['半島電視台', 'UCNye-wNBqNL5ZzHSJj3l8Bg']];
+    // 中心、寬高、面向（ry）、多遠還看得到、站在哪裡可以按
+    var TVS = [
+      { n: '客廳電視', p: [10.6, 1.51, 5.2], w: 1.56, h: 0.86, ry: 0, far: 17, at: [10.4, 6.7] },
+      { n: '客房電視', p: [203.3, 1.35, 0.1], w: 1.2, h: 0.68, ry: 0, far: 16, at: [203.3, 1.9] },
+      { n: '大會議室螢幕', p: [-1.35, 1.65, 11.6], w: 2.24, h: 1.26, ry: -Math.PI / 2, far: 15, at: [-1.85, 11.6] },
+      { n: '球場大螢幕', p: [0, 23, 880], w: 23, h: 12.94, ry: Math.PI, far: 260, at: [18.6, 755.4], hit: 14 },
+      { n: '美食街電視', p: [-27, 1.95, 709.41], w: 2.74, h: 1.54, ry: 0, far: 45, at: [-27, 711.4] }
+    ];
+    var IW = 960, IH = 540;
+
+    // ---- 墊在畫布後面的播放器 ----
+    var st = document.createElement('style');
+    st.textContent = 'canvas#c{position:relative;z-index:0}#v175-layer{position:absolute;inset:0;overflow:hidden;z-index:0;pointer-events:none;display:none}#v175-layer.on{display:block}' +
+      '#v175-box{position:absolute;left:0;top:0;width:' + IW + 'px;height:' + IH + 'px;transform-origin:0 0;background:#05080c;overflow:hidden;will-change:transform}#v175-box iframe{width:100%;height:100%;border:0;display:block}' +
+      '#v175-layer.full{position:fixed;z-index:100001;background:#000}' +
+      '#v175-rc{position:fixed;z-index:59;left:14px;bottom:calc(132px + env(safe-area-inset-bottom,0px));display:flex;gap:6px;align-items:center;padding:6px;border-radius:14px;background:rgba(14,22,34,.93);border:2px solid #ffd166;font-family:"Noto Sans TC",sans-serif;color:#fff}' +
+      '#v175-rc[hidden]{display:none}#v175-rc button{all:unset;box-sizing:border-box;cursor:pointer;min-width:40px;height:40px;padding:0 10px;border-radius:10px;background:#2b4a75;color:#fff;font:700 14px/40px "Noto Sans TC",sans-serif;text-align:center;white-space:nowrap;touch-action:manipulation}#v175-rc button:focus-visible{outline:3px solid #66ccff}' +
+      '#v175-rc button.hot{background:#ffd166;color:#1b2433}#v175-rc b{min-width:84px;text-align:center;font-size:15px;white-space:nowrap}#v175-rc.full{z-index:100002;bottom:14px;left:50%;transform:translateX(-50%)}' +
+      'body.v167-busy #v175-rc,body.v171-picking #v175-rc{display:none}' +
+      '#v175-rc .t{display:none}@media (hover:none),(max-width:700px){#v175-rc{left:8px;bottom:auto;top:calc(env(safe-area-inset-top,0px) + 172px);display:grid;grid-template-columns:44px 1fr 44px;width:188px;gap:6px;box-sizing:border-box}#v175-rc button{min-width:0;padding:0 4px;font-size:13px;height:42px;line-height:42px}#v175-rc b{min-width:0;font-size:14px;align-self:center}#v175-rc .w{grid-column:1/3;order:1}#v175-rc .t{display:block;order:2}#v175-rc .x{order:4}#v175-rc.small:not(.full){width:auto;display:block;padding:3px}#v175-rc.small:not(.full)>:not(.t){display:none}#v175-rc.small:not(.full) .t{width:44px}#v175-rc .z{grid-column:1/3;order:3}#v175-rc.full{top:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(300px,calc(100vw - 30px))}#v175-rc.full .t{display:none}#v175-rc.full .w{grid-column:1/4}}';
+    document.head.appendChild(st);
+    var cv = renderer.domElement, layer = document.createElement('div'), box = document.createElement('div'); layer.id = 'v175-layer'; box.id = 'v175-box'; layer.appendChild(box); cv.parentNode.insertBefore(layer, cv);
+    var cmd = function (f, a) { try { var i = box.querySelector('iframe'); if (i) i.contentWindow.postMessage(JSON.stringify({ event: 'command', func: f, args: a || [] }), '*'); } catch (e) {} };
+    var load = function () {
+      box.innerHTML = ''; var f = document.createElement('iframe'); f.title = CH[S.ch][0] + ' 直播'; f.allow = 'autoplay; encrypted-media'; f.tabIndex = -1;
+      f.src = 'https://www.youtube-nocookie.com/embed/live_stream?channel=' + CH[S.ch][1] + '&autoplay=1&mute=1&controls=0&playsinline=1&enablejsapi=1&rel=0';
+      f.onload = function () { if (S.loud) setTimeout(function () { cmd('unMute'); vol = -1; }, 900); };
+      box.appendChild(f);
+    };
+
+    // ---- 電視上的洞 ----
+    var hole = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}', blending: THREE.NoBlending, side: THREE.FrontSide }));
+    hole.name = 'v175_hole'; hole.visible = false; hole.renderOrder = -1; hole.frustumCulled = false; scene.add(hole);
+    var ray175 = new THREE.Raycaster(); ray175.camera = camera;
+    var place = function (T) {
+      if (T.hit && !T.done) {       // 球場大看板：從球場這邊打一條線，貼在看板的正面
+        T.done = true; var d = new THREE.Vector3(-Math.sin(T.ry), 0, -Math.cos(T.ry)), o = new THREE.Vector3(T.p[0] - d.x * T.hit, T.p[1], T.p[2] - d.z * T.hit); ray175.set(o, d); ray175.far = T.hit * 2;
+        var root = VGRP.escon || scene, h = ray175.intersectObject(root, true).filter(function (q) { return q.object.visible && q.object.isMesh; })[0]; if (h) { T.p[0] = h.point.x - d.x * 0.12; T.p[2] = h.point.z - d.z * 0.12; } S.hit = h && [h.point.x, h.point.y, h.point.z];
+      }
+      hole.position.set(T.p[0], T.p[1], T.p[2]); hole.rotation.set(0, T.ry, 0); hole.scale.set(T.w, T.h, 1); hole.updateMatrixWorld(true);
+    };
+    var m4 = new THREE.Matrix4(), css = '', shown = false, gone = 0, vol = -1;
+    var align = function (cam) {
+      if (!S.on || S.full) return;
+      var T = TVS[S.tv], r = cv.getBoundingClientRect(), w = r.width, h = r.height;
+      hole.updateMatrixWorld(true); m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(hole.matrixWorld);
+      var e = m4.elements, q = function (k) { return [e[k] * 0.5 * w + e[k + 3] * 0.5 * w, -e[k + 1] * 0.5 * h + e[k + 3] * 0.5 * h, e[k + 3]]; };
+      var X = q(0), Y = q(4), O = q(12), a = 1 / IW, b = -1 / IH, i;           // 螢幕上的點 = X*(x/IW-.5) + Y*(.5-y/IH) + O
+      var c = [0, 1, 2].map(function (i) { return O[i] - X[i] * 0.5 + Y[i] * 0.5; }), f = function (v) { return Math.abs(v) < 1e-12 ? 0 : v.toFixed(12); };
+      var t = 'matrix3d(' + [X[0] * a, X[1] * a, 0, X[2] * a, Y[0] * b, Y[1] * b, 0, Y[2] * b, 0, 0, 1, 0, c[0], c[1], 0, c[2]].map(f).join(',') + ')';
+      if (t !== css) box.style.transform = css = t;
+    };
+    var fit = function () { var w = innerWidth, h = innerHeight - 76, k = Math.min(w / IW, h / IH); css = ''; box.style.transform = 'translate(' + (w - IW * k) / 2 + 'px,' + (h - IH * k) / 2 + 'px) scale(' + k + ')'; };
+
+    // ---- 遙控器 ----
+    var rc = document.createElement('div'); rc.id = 'v175-rc'; rc.hidden = true; rc.setAttribute('role', 'group'); rc.setAttribute('aria-label', '電視遙控器');
+    var mk = function (t, lab, fn, c) { var b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-label', lab); b.title = lab; b.setAttribute('data-v67-moved', '1'); if (c) b.className = c; b.addEventListener('click', function (e) { e.stopPropagation(); fn(); b.blur(); }); rc.appendChild(b); return b; };
+    mk('◀', '上一台', function () { zap(-1); }); var nm = document.createElement('b'); rc.appendChild(nm); mk('▶', '下一台', function () { zap(1); });
+    var bs = mk('', '聲音', function () { S.loud = !S.loud; vol = -1; if (S.loud) { radioOff(); cmd('unMute'); } else cmd('mute'); ui(); }, 'w'), bf = mk('', '放大', function () { S.full = !S.full; layer.classList.toggle('full', S.full); css = ''; if (S.full) fit(); ui(); }), bx = mk('✖', '關電視', function () { off(); }), bt = mk('📺', '打開或收起遙控器', function () { rc.classList.toggle('small'); }, 't'); bf.className = 'z'; bx.className = 'x';
+    var foldAt = 0; rc.addEventListener('pointerdown', function () { foldAt = performance.now() + 7000; });          // 手機上沒在按就自己收成一顆小按鈕，不擋電視
+    document.body.appendChild(rc); addEventListener('resize', function () { if (S.full) fit(); }); addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.full) bf.click(); });
+    var radioOff = function () { try { if (window.__jioRadioInOffice) { var rb = [].slice.call(document.querySelectorAll('#jio-radio148 button')).filter(function (b) { return /關聲音/.test(b.textContent); })[0]; if (rb) rb.click(); } } catch (e) {} };
+    var ui = function () { nm.textContent = CH[S.ch][0]; bs.textContent = S.loud ? '🔊 有聲音' : '🔇 開聲音'; bs.classList.toggle('hot', S.loud); bf.textContent = S.full ? '⬜ 變小' : '⬜ 放大'; rc.classList.toggle('full', S.full); };
+    var zap = function (d) { S.ch = (S.ch + d + CH.length) % CH.length; load(); ui(); };
+    var show = function (v) { if (shown === v) return; shown = v; hole.visible = v; layer.classList.toggle('on', v); rc.hidden = !v; if (v && !box.firstChild) load(); };
+    var on = function (i) { var same = S.on && S.tv === i; S.tv = i; S.on = true; gone = 0; rc.classList.remove('small'); foldAt = performance.now() + 7000; place(TVS[i]); css = ''; show(true); if (!same) say('📺 ' + TVS[i].n + '打開了！可以邊走邊看，用遙控器換台、開聲音。'); ui(); };
+    var off = function () { S.on = false; S.loud = false; if (S.full) { S.full = false; layer.classList.remove('full'); } show(false); box.innerHTML = ''; };
+    S.turnOn = on; S.turnOff = off; S.tvs = TVS;
+
+    // 第 172 版的互動點改成開這台電視（位置和順序都沒動）
+    things.forEach(function (t) { if (t.sync !== false) return; TVS.forEach(function (T, i) { if (Math.abs(t.x - T.at[0]) < 0.01 && Math.abs(t.z - T.at[1]) < 0.01 && /看電視直播/.test(t.label() || '')) { t.label = function () { return S.on && S.tv === i ? '📺 關掉直播' : '📺 在' + T.n + '看直播'; }; t.go = function () { if (S.on && S.tv === i) off(); else on(i); }; S.wired = (S.wired || 0) + 1; } }); });
+    if (window.__v172) window.__v172.open = function () { on(3); };        // 點球場地圖的「看電視直播」＝開球場大螢幕
+
+    var rr = renderer.render;
+    renderer.render = function (s, c) { if (s === scene && c === camera && shown) { try { if (c.parent === null) c.updateMatrixWorld(); align(c); } catch (e) { S.err = String(e); } } return rr.apply(this, arguments); };
+    var prev = window.__moreTick2;
+    window.__moreTick2 = function (dt, t) {
+      if (prev) prev(dt, t);
+      if (!S.on) return;
+      try {
+        var T = TVS[S.tv], d = Math.hypot(pos.x - T.p[0], pos.z - T.p[2]);
+        if (d > T.far) { if (S.full) bf.click(); show(false); if (!gone) gone = performance.now(); if (performance.now() - gone > 4000 && box.firstChild) box.innerHTML = ''; }      // 走遠了先停播，走回來再接著播
+        else { gone = 0; show(true); }
+        if (foldAt && performance.now() > foldAt) { foldAt = 0; rc.classList.add('small'); }
+        if (S.loud && shown) { var v = Math.round(90 * Math.max(0.12, Math.min(1, 1 - (d - T.w * 1.5) / T.far))); if (Math.abs(v - vol) > 5) { vol = v; cmd('setVolume', [v]); } }       // 走遠一點聲音就小一點
+      } catch (e) { S.err = String(e); }
+    };
+  } catch (e) { if (window.__v175) window.__v175.err = String(e && e.stack || e).slice(0, 300); }
 })();
 
 })();
