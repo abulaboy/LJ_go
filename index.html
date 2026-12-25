@@ -42481,6 +42481,10 @@ function makeMonsterMesh(spOrId, showNameplate) {
 try{
   var NX = 0, NZ = 1500;
   var K = kit(NX, NZ, 'esconIn');
+  // 第 170 版修改：舊館內場地停用（內容已搬到真正的球場，見第 169 版）。只留互動點（線上同房靠 things 順序對齊），
+  // 建築、碰撞、燈都不蓋。網址加 ?oldhall=1 可以照舊蓋回來。
+  var OFF170 = !/[?&]oldhall=1/.test(location.search);
+  if (OFF170) ['B', 'C', 'SP', 'solid', 'light', 'sign', 'ground', 'disc'].forEach(function (k) { K[k] = function () { return null; }; });
   ROOMS.push({id:'esconIn',name:'北海道球場館內',venue:'esconIn',rects:[[(NX-130)*80,(NZ-130)*80,(NX+130)*80,(NZ+130)*80]],m:[[NX-130,NZ-130,NX+130,NZ+130]]});
   VEN.esconIn = {x:NX,z:NZ,name:'北海道球場館內',ax:NX+20,az:NZ-104,ah:0,msg:'走進北海道球場館內：1F、2F、3F 環狀大廳都能繞一圈，東西兩側緩坡上 2F、南北緩坡上 3F。'};
 
@@ -42498,6 +42502,7 @@ try{
   };
 
   function makeSignTex(titleZh, subJa, bgHex, fgHex, accentHex){
+    if (OFF170) return null;
     return cTex(512, 160, function(g, w, h){
       g.fillStyle = bgHex || '#10243e'; g.fillRect(0, 0, w, h);
       g.strokeStyle = accentHex || '#d4af37'; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12);
@@ -116509,6 +116514,23 @@ try {
         if (inPark() && !S.built) build();
         if (G && G.visible !== on) G.visible = on;
         if (panel && !panel.hidden && Math.hypot(pos.x - openAt[0], pos.z - openAt[1]) > 2.5) closePanel();
+      } catch (e) {}
+    };
+  } catch (e) {}
+})();
+
+// ===== 第 170 版：舊館內場地停用，開場和走路更輕（Claude 撰寫） =====
+// 第 73 版的獨立館內場地（1300 個物件、820 個碰撞盒）已經沒有入口，不再蓋（做法在第 73 版開頭的 OFF170）。
+// 萬一還是到了那裡（舊存檔、舊連結），直接帶到真正球場的草地。
+(function () {
+  try {
+    var S = window.__v170 = { version: 170, off: !/[?&]oldhall=1/.test(location.search), moved: 0 };
+    if (!S.off) return;
+    var prev = window.__moreTick2;
+    window.__moreTick2 = function (dt, t) {
+      if (prev) prev(dt, t);
+      try {
+        if (pos.x >= -130 && pos.x <= 130 && pos.z >= 1370 && pos.z <= 1630) { S.moved++; tpTo(0, 796, Math.PI); say('這裡搬家了，帶你到真正的球場！'); }
       } catch (e) {}
     };
   } catch (e) {}
