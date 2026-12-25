@@ -117403,7 +117403,7 @@ try {
     var load = function () {
       box.innerHTML = ''; var f = document.createElement('iframe'); f.title = CH[S.ch][0] + ' 直播'; f.allow = 'autoplay; encrypted-media'; f.tabIndex = -1;
       f.src = 'https://www.youtube-nocookie.com/embed/live_stream?channel=' + CH[S.ch][1] + '&autoplay=1&mute=1&controls=0&playsinline=1&enablejsapi=1&rel=0';
-      f.onload = function () { if (S.loud) setTimeout(function () { cmd('unMute'); vol = -1; }, 900); };
+      f.onload = function () { if (S.loud) setTimeout(function () { cmd('unMute'); cmd('playVideo'); vol = -1; }, 900); };
       box.appendChild(f);
     };
 
@@ -117435,7 +117435,7 @@ try {
     var rc = document.createElement('div'); rc.id = 'v175-rc'; rc.hidden = true; rc.setAttribute('role', 'group'); rc.setAttribute('aria-label', '電視遙控器');
     var mk = function (t, lab, fn, c) { var b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-label', lab); b.title = lab; b.setAttribute('data-v67-moved', '1'); if (c) b.className = c; b.addEventListener('click', function (e) { e.stopPropagation(); fn(); b.blur(); }); rc.appendChild(b); return b; };
     mk('◀', '上一台', function () { zap(-1); }); var nm = document.createElement('b'); rc.appendChild(nm); mk('▶', '下一台', function () { zap(1); });
-    var bs = mk('', '聲音', function () { S.loud = !S.loud; vol = -1; if (S.loud) { radioOff(); cmd('unMute'); } else cmd('mute'); ui(); }, 'w'), bf = mk('', '放大', function () { S.full = !S.full; layer.classList.toggle('full', S.full); css = ''; if (S.full) fit(); ui(); }), bx = mk('✖', '關電視', function () { off(); }), bt = mk('📺', '打開或收起遙控器', function () { rc.classList.toggle('small'); }, 't'); bf.className = 'z'; bx.className = 'x';
+    var bs = mk('', '聲音', function () { S.loud = !S.loud; vol = -1; if (S.loud) { radioOff(); cmd('unMute'); } else cmd('mute'); [60, 700].forEach(function (ms) { setTimeout(function () { cmd('playVideo'); }, ms); }); ui(); }, 'w'), bf = mk('', '放大', function () { S.full = !S.full; layer.classList.toggle('full', S.full); css = ''; if (S.full) fit(); ui(); }), bx = mk('✖', '關電視', function () { off(); }), bt = mk('📺', '打開或收起遙控器', function () { rc.classList.toggle('small'); }, 't'); bf.className = 'z'; bx.className = 'x';
     var foldAt = 0; rc.addEventListener('pointerdown', function () { foldAt = performance.now() + 7000; });          // 手機上沒在按就自己收成一顆小按鈕，不擋電視
     document.body.appendChild(rc); addEventListener('resize', function () { if (S.full) fit(); }); addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.full) bf.click(); });
     var radioOff = function () { try { if (window.__jioRadioInOffice) { var rb = [].slice.call(document.querySelectorAll('#jio-radio148 button')).filter(function (b) { return /關聲音/.test(b.textContent); })[0]; if (rb) rb.click(); } } catch (e) {} };
