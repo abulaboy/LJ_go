@@ -116276,6 +116276,244 @@ try {
   } catch (e) {}
 })();
 
+// ===== 第 169 版：把舊館內場地的服務台和商店搬進真正的球場——看台下美食街（Claude 撰寫） =====
+// 地點：正門進來、紅磚牆後面、看台底下（x ±18～53、z 709～726），原本是空草地。
+// 1. 七間攤位：綜合服務台（可以帶路）、紀念品店（動物耳朵髮箍真的戴得上去）、起司飲料吧、洗手間；
+//    味噌拉麵、豚丼＋霜淇淋、和牛海鮮便當（點餐後餐點放在櫃台上，再按一次吃掉）。中間有桌椅可以坐。
+// 2. 紅磚牆原本走得過去，攤位這一段（x 18～53）加上碰撞。
+// 3. 舊場地重複的東西沒有再搬：旗艦店、溫泉、啤酒餐廳、看全景、打者廣播，真正的球場本來就有。
+// 進球場時才蓋；走遠就不畫。全部的形狀合成一個物件、招牌合成一張圖。
+(function () {
+  try {
+    var S = window.__v169 = { version: 169, built: false, orders: 0, eaten: 0 };
+    var G = null, foods = {}, dyn = {}, ears = [];
+    var inPark = function () { return pos.x > -170 && pos.x < 170 && pos.z > 630 && pos.z < 970; };
+
+    // dir：攤位都背對紅磚牆、面向球場（+z）
+    var ZB = 709.3, W = 7, D = 3.5, CZ = ZB + D - 0.45;
+    var SHOPS = [
+      { id: 'info', x: 21.3, zh: '服務台', sub: '迷路了？我帶你去', bg: '#0f2c52', ac: '#66ccff', shirt: 0x2f62ad, wall: 0xdfe8f2 },
+      { id: 'gift', x: 29.3, zh: '紀念品店', sub: '動物耳朵髮箍・應援毛巾', bg: '#143866', ac: '#ff99bb', shirt: 0xd9678f, wall: 0xf6e3ea },
+      { id: 'cheese', x: 37.3, zh: '起司飲料吧', sub: '起司拼盤・果汁', bg: '#26143b', ac: '#f5b041', shirt: 0x3a3a44, wall: 0xe9e0f0, food: '起司拼盤和果汁', yum: '起司香香的，配果汁剛剛好！' },
+      { id: 'wc', x: 45.3, zh: '洗手間', sub: '北海道木頭香香的', bg: '#1f423c', ac: '#88eedd', shirt: 0x3f8f78, wall: 0xd9c4a0 },
+      { id: 'ramen', x: -21.3, zh: '北海道拉麵', sub: '味噌奶油玉米', bg: '#5c1919', ac: '#ffcc44', shirt: 0xb5352c, wall: 0xf0dcc0, food: '味噌奶油玉米拉麵', yum: '湯頭好濃，奶油和玉米好香！' },
+      { id: 'don', x: -37, zh: '豚丼・霜淇淋', sub: '烤豬肉飯＋牛奶霜淇淋', bg: '#613414', ac: '#ffd166', shirt: 0x8a4b24, wall: 0xf3e4c8, food: '烤豬肉飯和霜淇淋', yum: '豬肉烤得香香的，再吃一口霜淇淋，好幸福！' },
+      { id: 'bento', x: -45, zh: '和牛海鮮便當', sub: '和牛・大干貝', bg: '#591622', ac: '#f7d060', shirt: 0x9c2f3e, wall: 0xf1dcd8, food: '和牛干貝便當', yum: '牛肉軟軟的，干貝甜甜的！' }
+    ];
+    var TABLES = [[29.3, 718.4], [36, 718.4], [45, 718.4], [-29.5, 719.2], [-37, 718.2], [-45, 718.2]];
+    var TREE = { x: -30.3, z: 713.1 };
+
+    // ---- 碰撞（先建好，不等進場） ----
+    col(17.9, 53, 706.9, 709.2); col(-50.9, -17.9, 706.9, 709.2);
+    SHOPS.forEach(function (s) {
+      col(s.x - W / 2, s.x - W / 2 + 0.2, ZB, ZB + D); col(s.x + W / 2 - 0.2, s.x + W / 2, ZB, ZB + D);
+      col(s.x - W / 2 + 0.2, s.x + W / 2 - 0.2, CZ - 0.35, CZ + 0.35);
+    });
+    TABLES.forEach(function (t) { col(t[0] - 0.75, t[0] + 0.75, t[1] - 0.4, t[1] + 0.4); });
+    col(TREE.x - 0.9, TREE.x + 0.9, TREE.z - 0.9, TREE.z + 0.9);
+
+    // ---- 形狀工具 ----
+    var tmpC = new THREE.Color();
+    var merge = function (parts) {
+      var P = [], N = [], C = [];
+      parts.forEach(function (p) {
+        var g = p[0].index ? p[0].toNonIndexed() : p[0], a = g.attributes.position.array, n = g.attributes.normal.array;
+        tmpC.setHex(p[1]); if (!THREE.ColorManagement || THREE.ColorManagement.legacyMode !== false) tmpC.convertSRGBToLinear();
+        for (var i = 0; i < a.length; i += 3) { P.push(a[i] + p[2], a[i + 1] + p[3], a[i + 2] + p[4]); N.push(n[i], n[i + 1], n[i + 2]); C.push(tmpC.r, tmpC.g, tmpC.b); }
+      });
+      var o = new THREE.BufferGeometry();
+      o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); o.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+      return o;
+    };
+    // B：底面在 y 的方塊
+    var B = function (L, w, h, d, c, x, y, z) { L.push([new THREE.BoxGeometry(w, h, d), c, x, y + h / 2, z]); };
+    var Cy = function (L, r1, r2, h, c, x, y, z, seg) { L.push([new THREE.CylinderGeometry(r1, r2, h, seg || 14), c, x, y + h / 2, z]); };
+    var Sp = function (L, r, c, x, y, z) { L.push([new THREE.SphereGeometry(r, 12, 9), c, x, y, z]); };
+
+    var clerk = function (L, x, z, shirt, i) {
+      var L0 = L; L = [];
+      Cy(L, 0.17, 0.21, 0.62, 0x39424e, x, 0, z); Cy(L, 0.19, 0.2, 0.55, shirt, x, 0.62, z);
+      B(L, 0.3, 0.42, 0.03, 0xf7f4ec, x, 0.66, z + 0.2);
+      Cy(L, 0.055, 0.05, 0.5, shirt, x - 0.25, 0.64, z + 0.04, 8); Cy(L, 0.055, 0.05, 0.5, shirt, x + 0.25, 0.64, z + 0.04, 8);
+      Sp(L, 0.17, 0xf0c9a4, x, 1.36, z); L.push([new THREE.SphereGeometry(0.185, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), i % 2 ? 0x4a2f20 : 0x2a211d, x, 1.39, z - 0.015]);
+      Cy(L, 0.19, 0.19, 0.05, shirt, x, 1.46, z); Sp(L, 0.017, 0x222222, x - 0.06, 1.36, z + 0.163); Sp(L, 0.017, 0x222222, x + 0.06, 1.36, z + 0.163);
+      B(L, 0.07, 0.014, 0.02, 0xb5574b, x, 1.285, z + 0.15);
+      L.forEach(function (q) { q[3] += 0.22; L0.push(q); }); B(L0, 0.9, 0.22, 0.7, 0x5a4634, x, 0.03, z);     // 站在小台子上，臉才看得到
+    };
+
+    // 餐點（原點在櫃台面上）
+    var foodGeo = function (id) {
+      var L = [];
+      B(L, 0.62, 0.03, 0.42, 0x7a4a2a, 0, 0, 0);
+      if (id === 'ramen') {
+        Cy(L, 0.17, 0.1, 0.13, 0xb5352c, 0, 0.03, 0, 20); Cy(L, 0.155, 0.155, 0.01, 0xd9963f, 0, 0.152, 0, 20);
+        Cy(L, 0.05, 0.05, 0.02, 0x9a5a3a, -0.07, 0.16, 0.03); Cy(L, 0.05, 0.05, 0.02, 0x9a5a3a, -0.02, 0.165, 0.08);
+        for (var i = 0; i < 9; i++) Sp(L, 0.014, 0xffd53d, 0.05 + (i % 3) * 0.024, 0.168, -0.02 + Math.floor(i / 3) * 0.024);
+        B(L, 0.05, 0.03, 0.05, 0xfff2a8, 0.02, 0.16, -0.08); B(L, 0.09, 0.1, 0.008, 0x1f3a2a, -0.09, 0.13, -0.09);
+      } else if (id === 'don') {
+        Cy(L, 0.15, 0.09, 0.12, 0x2b2b33, -0.12, 0.03, 0, 20); Cy(L, 0.14, 0.14, 0.012, 0xfdfbf2, -0.12, 0.142, 0, 20);
+        for (var j = 0; j < 4; j++) B(L, 0.15, 0.016, 0.06, j % 2 ? 0x8f4a22 : 0xa65a2b, -0.12, 0.154 + j * 0.006, -0.08 + j * 0.05);
+        Cy(L, 0.045, 0.012, 0.13, 0xd9a55b, 0.17, 0.03, 0); Sp(L, 0.055, 0xfffdf5, 0.17, 0.185, 0); Sp(L, 0.042, 0xfffdf5, 0.17, 0.235, 0); Sp(L, 0.026, 0xfffdf5, 0.17, 0.275, 0);
+      } else if (id === 'bento') {
+        B(L, 0.46, 0.07, 0.32, 0x1d1d22, 0, 0.03, 0); B(L, 0.2, 0.02, 0.28, 0xfdfbf2, -0.115, 0.09, 0); B(L, 0.21, 0.02, 0.28, 0x7fae5b, 0.105, 0.085, 0);
+        for (var k = 0; k < 3; k++) B(L, 0.18, 0.018, 0.06, 0x9d3f33, -0.115, 0.112, -0.08 + k * 0.08);
+        Cy(L, 0.045, 0.045, 0.035, 0xf4e3bd, 0.06, 0.105, -0.06); Cy(L, 0.045, 0.045, 0.035, 0xf4e3bd, 0.155, 0.105, -0.06); Cy(L, 0.045, 0.045, 0.035, 0xf4e3bd, 0.06, 0.105, 0.05); Sp(L, 0.026, 0xd9372c, 0.155, 0.125, 0.06);
+      } else {
+        Cy(L, 0.17, 0.17, 0.02, 0xf4f1ea, -0.1, 0.03, 0, 20); B(L, 0.1, 0.05, 0.08, 0xffc83d, -0.17, 0.05, 0.03); B(L, 0.08, 0.05, 0.1, 0xfff0b8, -0.06, 0.05, 0.05); B(L, 0.09, 0.04, 0.07, 0xf59a2e, -0.1, 0.05, -0.08);
+        for (var m = 0; m < 5; m++) Sp(L, 0.02, 0x6b2f73, -0.02 + (m % 2) * 0.03, 0.065 + (m > 2 ? 0.02 : 0), -0.07 + m * 0.015);
+        Cy(L, 0.045, 0.038, 0.16, 0xff9d2e, 0.2, 0.03, 0); Cy(L, 0.008, 0.008, 0.1, 0xffffff, 0.21, 0.17, 0, 6);
+      }
+      return merge(L);
+    };
+
+    // ---- 蓋起來 ----
+    var build = function () {
+      S.built = true;
+      G = new THREE.Group(); G.name = 'v169_food_street'; scene.add(G);
+      var L = [];
+      // 地板：木地板＋走道的深色邊
+      [[17.2, 53], [-50.9, -17.2]].forEach(function (r) {
+        var w = r[1] - r[0], cx = (r[0] + r[1]) / 2;
+        B(L, w, 0.03, 16.6, 0xcdb28a, cx, 0, 717.5); B(L, w, 0.034, 0.25, 0x5a4634, cx, 0, 725.7); B(L, w, 0.034, 0.25, 0x5a4634, cx, 0, 714.9);
+        for (var x = r[0] + 2; x < r[1]; x += 2) B(L, 0.04, 0.033, 16.6, 0xb89c74, x, 0, 717.5);
+      });
+      SHOPS.forEach(function (s, i) {
+        var hex = parseInt(s.bg.slice(1), 16), ac = parseInt(s.ac.slice(1), 16), x = s.x, zc = ZB + D / 2;
+        B(L, W, 3.1, 0.15, s.wall, x, 0.03, ZB + 0.1); B(L, 0.2, 3.1, D, s.wall, x - W / 2 + 0.1, 0.03, zc); B(L, 0.2, 3.1, D, s.wall, x + W / 2 - 0.1, 0.03, zc);
+        B(L, W + 0.3, 0.16, D + 0.3, hex, x, 3.1, zc); B(L, W, 0.95, 0.12, hex, x, 2.2, ZB + D);
+        for (var k = 0; k < 10; k++) B(L, W / 10, 0.07, 0.75, k % 2 ? 0xffffff : ac, x - W / 2 + W / 20 + k * W / 10, 2.12, ZB + D + 0.38);
+        if (s.id === 'wc') {
+          // 兩扇門、洗手台
+          [[-1.9, 0x4f86c6], [1.9, 0xd9678f]].forEach(function (d) { B(L, 1.2, 2, 0.08, 0xa9773f, x + d[0], 0.03, ZB + 0.24); Cy(L, 0.12, 0.12, 0.03, d[1], x + d[0], 1.55, ZB + 0.3); Sp(L, 0.12, d[1], x + d[0], 1.72, ZB + 0.32); Sp(L, 0.04, 0xd4af37, x + d[0] + 0.45, 1, ZB + 0.32); });
+        }
+        B(L, W - 0.6, 0.98, 0.66, 0xb98a57, x, 0.03, CZ); B(L, W - 0.5, 0.06, 0.76, 0xfaf7f0, x, 1.01, CZ); B(L, W - 0.6, 0.12, 0.02, ac, x, 0.75, CZ + 0.34);
+        clerk(L, x - 1.6, CZ - 0.85, s.shirt, i);
+        if (s.food) { // 鍋子、碗盤
+          B(L, 2.6, 0.9, 0.55, 0x8b9299, x + 1.4, 0.03, ZB + 0.5); Cy(L, 0.24, 0.24, 0.3, 0xc7ccd1, x + 0.8, 0.93, ZB + 0.5); Cy(L, 0.24, 0.24, 0.3, 0xc7ccd1, x + 1.6, 0.93, ZB + 0.5);
+          for (var b = 0; b < 4; b++) Cy(L, 0.11, 0.07, 0.07, 0xffffff, x + 2.3, 0.93 + b * 0.05, ZB + 0.5);
+          B(L, 2.6, 0.05, 0.35, 0x7a5a3a, x + 1.4, 1.75, ZB + 0.35); for (var q = 0; q < 6; q++) Cy(L, 0.07, 0.07, 0.2, [0xd9372c, 0xffc83d, 0x3f8f58][q % 3], x + 0.4 + q * 0.4, 1.8, ZB + 0.35);
+        }
+        if (s.id === 'gift') {
+          for (var sh = 0; sh < 3; sh++) { B(L, 4, 0.05, 0.4, 0x8a6a45, x + 1, 0.75 + sh * 0.5, ZB + 0.38); for (var u = 0; u < 8; u++) B(L, 0.3, 0.22 + (u % 2) * 0.08, 0.26, [0x2f62ad, 0xffd166, 0xd9678f, 0xffffff][(u + sh) % 4], x - 0.75 + u * 0.5, 0.8 + sh * 0.5, ZB + 0.38); }
+          for (var v = 0; v < 3; v++) { Cy(L, 0.1, 0.12, 0.18, 0xf0e4d0, x + 0.3 + v * 0.6, 1.07, CZ); earParts(L, x + 0.3 + v * 0.6, 1.27, CZ, 0.8, [0xe08a3c, 0xf5f0e8, 0x8a8f98][v]); }
+        }
+        if (s.id === 'info') {
+          B(L, 2.6, 1.5, 0.05, 0x24507f, x + 1.4, 0.7, ZB + 0.2); B(L, 1.1, 1.1, 0.03, 0x3f9b57, x + 1.4, 0.9, ZB + 0.24);
+          L.push([new THREE.BoxGeometry(0.4, 0.4, 0.02).rotateZ(Math.PI / 4), 0xcf9a5e, x + 1.4, 1.35, ZB + 0.27]);
+          for (var r = 0; r < 3; r++) B(L, 0.24, 0.05, 0.32, [0x66ccff, 0xffd166, 0xff99bb][r], x + 0.6 + r * 0.45, 1.07, CZ);
+        }
+      });
+      TABLES.forEach(function (t) {
+        B(L, 1.5, 0.06, 0.8, 0xb98a57, t[0], 0.7, t[1]); Cy(L, 0.06, 0.06, 0.68, 0x3b4450, t[0], 0.03, t[1]); Cy(L, 0.3, 0.32, 0.03, 0x3b4450, t[0], 0.03, t[1]);
+        [-1, 1].forEach(function (k) { B(L, 1.3, 0.06, 0.34, 0x8a5f38, t[0], 0.42, t[1] + k * 0.75); [-0.5, 0.5].forEach(function (e) { B(L, 0.06, 0.4, 0.28, 0x3b4450, t[0] + e, 0.03, t[1] + k * 0.75); }); });
+      });
+      // 樹旁邊的木框
+      [[0, -0.85, 1.8, 0.12], [0, 0.85, 1.8, 0.12], [-0.85, 0, 0.12, 1.6], [0.85, 0, 0.12, 1.6]].forEach(function (f) { B(L, f[2], 0.42, f[3], 0x9a6b3d, TREE.x + f[0], 0.03, TREE.z + f[1]); });
+      B(L, 1.6, 0.3, 1.6, 0x5b4632, TREE.x, 0.03, TREE.z);
+      // 指路牌
+      [[7.4, 1], [-7.4, -1]].forEach(function (g) { [-1, 1].forEach(function (k) { Cy(L, 0.05, 0.05, 2.5, 0x3b4450, g[0] + k * 1.35, 0, 707.6, 8); }); B(L, 3, 0.95, 0.08, 0x12233f, g[0], 1.55, 707.6); });
+      var mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+      G.add(new THREE.Mesh(merge(L), mat));
+
+      // 招牌：一張圖、一個物件
+      var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 9 * 146; var g2 = cv.getContext('2d'), rows = [];
+      var FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
+      var row = function (i, zh, sub, bg, ac) {
+        var y = i * 146; g2.fillStyle = bg; g2.fillRect(0, y, 1024, 146); g2.fillStyle = ac; g2.fillRect(0, y + 136, 1024, 10);
+        g2.textBaseline = 'middle'; g2.textAlign = 'center'; g2.fillStyle = '#fff';
+        var fit = function (tx, sz, yy) { do { g2.font = '900 ' + sz + 'px ' + FONT; sz -= 3; } while (g2.measureText(tx).width > 960 && sz > 20); g2.fillText(tx, 512, yy); };
+        fit(zh, 74, y + 48); g2.fillStyle = ac; fit(sub, 38, y + 109);
+      };
+      SHOPS.forEach(function (s, i) { row(i, s.zh, s.sub, s.bg, s.ac); rows.push([i, s.x, 2.68, ZB + D + 0.07, 6.6, 0.94, 0]); });
+      // 從正門走進來（面向球場）右手邊是 -x
+      row(7, '⬅ 服務台・紀念品', '起司飲料吧・洗手間', '#12233f', '#66ccff'); row(8, '美食街 ➡', '拉麵・豚丼・霜淇淋・便當', '#12233f', '#ffd166');
+      rows.push([7, 7.4, 2.02, 707.55, 2.9, 0.86, 1], [8, -7.4, 2.02, 707.55, 2.9, 0.86, 1]);
+      var P = [], U = [];
+      rows.forEach(function (r) {
+        var hw = r[4] / 2, hh = r[5] / 2, f = r[6] ? -1 : 1, z = r[3], v1 = 1 - r[0] / 9 - 0.0008, v0 = 1 - (r[0] + 1) / 9 + 0.0008;
+        var a = [r[1] - hw * f, r[2] - hh, z], b = [r[1] + hw * f, r[2] - hh, z], c = [r[1] + hw * f, r[2] + hh, z], d = [r[1] - hw * f, r[2] + hh, z];
+        [a, b, c, a, c, d].forEach(function (q) { P.push(q[0], q[1], q[2]); }); U.push(0, v0, 1, v0, 1, v1, 0, v0, 1, v1, 0, v1);
+      });
+      var sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+      var tx = new THREE.CanvasTexture(cv); tx.anisotropy = 4; if ('encoding' in tx) tx.encoding = THREE.sRGBEncoding;
+      G.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: tx, toneMapped: false })));
+
+      SHOPS.forEach(function (s) { if (!s.food) return; var m = new THREE.Mesh(foodGeo(s.id), mat); m.position.set(s.x + 0.85, 1.07, CZ + 0.05); m.scale.setScalar(1.25); m.visible = false; G.add(m); dyn[s.id] = m; });
+    };
+
+    // ---- 耳朵髮箍 ----
+    function earParts(L, x, y, z, k, c) {
+      L.push([new THREE.TorusGeometry(0.148 * k, 0.011 * k, 6, 18, Math.PI), 0x3a2a22, x, y - 0.1 * k, z]);
+      [-1, 1].forEach(function (e) {
+        L.push([new THREE.ConeGeometry(0.06 * k, 0.14 * k, 4).rotateZ(-e * 0.25), c, x + e * 0.1 * k, y + 0.1 * k, z]);
+        L.push([new THREE.ConeGeometry(0.036 * k, 0.09 * k, 4).rotateZ(-e * 0.25), 0xffd9cf, x + e * 0.1 * k, y + 0.09 * k, z + 0.025 * k]);
+      });
+    }
+    var earOf = function (k) { for (var i = 0; i < ears.length; i++) if (ears[i].k === k) return ears[i].m; return null; };
+    var toggleEars = function () {
+      var m = earOf(A);
+      if (!m) {
+        var L = [], c = [0xe08a3c, 0xf5f0e8, 0x8a8f98][ears.length % 3]; earParts(L, 0, 0, 0, 1, c);
+        m = new THREE.Mesh(merge(L), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+        if (A.anim && A.anim.headG) { m.position.set(0, 0.15, 0); A.anim.headG.add(m); } else { m.position.set(0, 1.26, 0); A.g.add(m); }
+        m.visible = false; ears.push({ k: A, m: m });
+      }
+      m.visible = !m.visible;
+      notes(m.visible ? [659, 784, 988] : [784, 587], 'triangle', 0.09);
+      say(m.visible ? '戴上毛茸茸的耳朵髮箍，好可愛！' : '把耳朵髮箍收起來。');
+    };
+
+    // ---- 服務台：帶路 ----
+    var PLACES = [['⚾ 投手丘', 0, 760.8, 0], ['🏏 本壘', 1.2, 746.8, 0], ['🍎 啤酒餐廳', 0, 850.2, Math.PI], ['🧤 展示區', 34, 731.8, Math.PI], ['🛗 高樓電梯（溫泉）', 69.4, 828.4, 0], ['🛍️ 星星隊商店', 60, 772.8, Math.PI], ['🛝 遊樂場', 120, 789, 0], ['🥁 應援大鼓', 26, 833, 0]];
+    var freeAt = function (x, z) { return !colliders.some(function (c) { if (!c.on || (c.top !== undefined && c.top <= 0.06) || (c.bot !== undefined && c.bot > 1.75)) return false; var dx = x - Math.max(c.x0, Math.min(c.x1, x)), dz = z - Math.max(c.z0, Math.min(c.z1, z)); return dx * dx + dz * dz < 0.09; }); };
+    var spot = function (x, z) { for (var r = 0; r < 5; r += 0.4) for (var a = 0; a < 12; a++) { var X = x + Math.cos(a * Math.PI / 6) * r, Z = z + Math.sin(a * Math.PI / 6) * r; if (freeAt(X, Z)) return [X, Z]; } return [x, z]; };
+    S.places = PLACES; S.spot = spot;
+    var panel = null, openAt = null;
+    var closePanel = function () { if (panel) panel.hidden = true; };
+    var openPanel = function () {
+      if (!panel) {
+        var st = document.createElement('style'); st.id = 'v169-style';
+        st.textContent = '#v169-guide{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 168px);transform:translateX(-50%);z-index:100000;width:min(420px,calc(100vw - 24px));box-sizing:border-box;padding:14px;border-radius:16px;border:2px solid #66ccff;background:rgba(12,28,52,.96);color:#fff;font-family:inherit;text-align:center}#v169-guide[hidden]{display:none}@media (max-width:560px){#v169-guide{bottom:calc(env(safe-area-inset-bottom,0px) + 326px)}#v169-guide button.x{margin-right:36px}}#v169-guide b{display:block;margin-bottom:10px;font-size:17px}#v169-guide div{display:grid;grid-template-columns:1fr 1fr;gap:8px}#v169-guide button{min-height:44px;border:0;border-radius:10px;background:#fff;color:#12233f;font:700 15px/1.25 inherit;font-family:inherit;cursor:pointer;padding:4px 6px}#v169-guide button.x{grid-column:1/-1;background:#2b4a75;color:#fff}';
+        document.head.appendChild(st);
+        panel = document.createElement('div'); panel.id = 'v169-guide'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', '服務台：想去哪裡');
+        var h = document.createElement('b'); h.textContent = '想去哪裡？我帶你去！'; panel.appendChild(h);
+        var gd = document.createElement('div'); panel.appendChild(gd);
+        PLACES.forEach(function (p) { var b = document.createElement('button'); b.type = 'button'; b.textContent = p[0]; b.onclick = function () { closePanel(); var q = spot(p[1], p[2]); tpTo(q[0], q[1], p[3]); notes([523, 659, 784], 'triangle', 0.1); say('到了！這裡是' + p[0].replace(/^\S+\s/, '') + '。'); }; gd.appendChild(b); });
+        var x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '先不用，謝謝'; x.onclick = closePanel; gd.appendChild(x);
+        document.body.appendChild(panel);
+        addEventListener('keydown', function (e) { if (e.key === 'Escape') closePanel(); });
+      }
+      openAt = [pos.x, pos.z]; panel.hidden = false;
+    };
+
+    // ---- 互動點（只加在最後面、不同步） ----
+    var add = function (x, z, r, label, go) { things.push({ x: x, z: z, r: r, sync: false, label: function () { return S.built && inPark() ? label() : ''; }, go: go }); };
+    SHOPS.forEach(function (s) {
+      var x = s.x, z = ZB + D + 0.75;
+      if (s.food) add(x, z, 1.9, function () { return foods[s.id] ? '😋 吃掉' + s.food : '🍽️ 點' + s.food; }, function () {
+        if (!foods[s.id]) { foods[s.id] = true; S.orders++; dyn[s.id].visible = true; notes([659, 880], 'sine', 0.12); say('「請慢用！」' + s.food + '放在櫃台上了。'); }
+        else { foods[s.id] = false; S.eaten++; dyn[s.id].visible = false; noiseBurst(0.12, 900, 0.12, 'bandpass'); notes([523, 659, 784, 1047], 'triangle', 0.1); say('好吃！' + s.yum); }
+      });
+      else if (s.id === 'info') add(x, z, 1.9, function () { return '💁 問服務台：想去哪裡？'; }, openPanel);
+      else if (s.id === 'gift') add(x, z, 1.9, function () { var m = earOf(A); return m && m.visible ? '🦊 拿下耳朵髮箍' : '🦊 戴上耳朵髮箍'; }, toggleEars);
+      else add(x, z, 1.9, function () { return '🚻 上洗手間、洗手'; }, function () { noiseBurst(1.1, 700, 0.12, 'lowpass'); say('上完洗手間，用肥皂把手洗乾淨了！'); });
+    });
+    TABLES.forEach(function (t) { add(t[0], t[1] + 1.05, 1.1, function () { return '🪑 坐下來休息'; }, function () { sit({ x: t[0], z: t[1] + 0.75, ry: Math.PI, h: 0.48 }); say('坐在美食街的椅子上休息一下。'); }); });
+
+    // ---- 進球場才蓋、走遠不畫 ----
+    var prev = window.__moreTick2;
+    window.__moreTick2 = function (dt, t) {
+      if (prev) prev(dt, t);
+      try {
+        var on = inPark() && Math.abs(pos.x) < 90 && pos.z < 780;
+        if (inPark() && !S.built) build();
+        if (G && G.visible !== on) G.visible = on;
+        if (panel && !panel.hidden && Math.hypot(pos.x - openAt[0], pos.z - openAt[1]) > 2.5) closePanel();
+      } catch (e) {}
+    };
+  } catch (e) {}
+})();
+
 })();
 </script>
 <script>
