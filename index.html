@@ -117039,6 +117039,335 @@ try {
   } catch (e) {}
 })();
 
+// ===== 第 174 版：十二月下雪了——到處積雪、拿雪球／丟雪球、海邊溜冰場（冰會裂開；12/1～12/31 自動出現；Claude 撰寫） =====
+// 網址加 ?snow=1 可以在別的月份叫出來，?snow=0 可以關掉。造型都是原創。沒有改到舊區塊。
+(function () {
+  'use strict';
+  try {
+    var S = window.__v174 = { version: 174, on: false, held: 0, thrown: 0, hits: 0, ice: 0, stage: 0, fell: 0 };
+    var q = /[?&]snow=([01])/.exec(location.search), now0 = new Date();
+    var season = q ? q[1] === '1' : now0.getMonth() === 11;
+    S.on = season;
+    var IX = -640, IZ = 0, SX = -640, SZ = 260;                 // 溜冰場、海底的中心
+    var RINK = { x0: IX - 16, x1: IX + 16, z0: IZ - 22, z1: IZ + 6 };
+    var inR = function (r, x, z) { return x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3]; };
+    var iceBox = [IX - 40, IZ - 40, IX + 40, IZ + 30], seaBox = [SX - 26, SZ - 26, SX + 26, SZ + 26];
+    var busy = false, built = false, G = null, SG = null;
+
+    // ---- 互動點與房間：不管是不是冬天都固定加，大家的順序才會一樣 ----
+    ROOMS.push({ id: 'ice', name: '海邊溜冰場', venue: 'ice', rects: [iceBox.map(function (v) { return v * 80; })], m: [iceBox] });
+    ROOMS.push({ id: 'undersea', name: '海裡面', venue: 'undersea', rects: [seaBox.map(function (v) { return v * 80; })], m: [seaBox] });
+    VEN.ice = { x: IX, z: IZ, name: '海邊溜冰場', ax: IX, az: IZ + 14, ah: Math.PI, msg: '到了海邊溜冰場！走到冰上就會滑起來。冰很薄，不要待太久喔！' };
+    things.push(
+      { x: IX - 7, z: IZ + 12, r: 1.3, sync: false, label: function () { return season ? '☕ 喝熱可可' : ''; }, go: function () { try { notes([523, 659, 784], 'sine', 0.12); } catch (e) {} say('呼——熱可可好暖和！'); } },
+      { x: IX + 7, z: IZ + 12, r: 1.4, sync: false, label: function () { return season ? '⛄ 跟雪人打招呼' : ''; }, go: function () { A.jv = 3; A.jh = Math.max(A.jh, 0.001); say('雪人：「今天也要玩得開心喔！」'); } },
+      { x: IX, z: IZ + 18, r: 1.4, sync: false, label: function () { return season ? '🏠 回家' : ''; }, go: function () { travel('home'); } },
+      { x: SX, z: SZ, r: 60, sync: false, label: function () { return season ? '🏊 游回岸上' : ''; }, go: function () { swimUp(); } }
+    );
+    if (!season) return;
+
+    // ---- 1. 積雪：朝上的面變白。改的是 three.js 共用的著色片段，所有材質都會套用，只有戶外的位置才會變白 ----
+    var noSnow = function (m) { if (!m) return; (Array.isArray(m) ? m : [m]).forEach(function (t) { if (!t || t.userData._ns174) return; t.userData._ns174 = 1; t.defines = t.defines || {}; t.defines.NOSNOW174 = ''; t.needsUpdate = true; }); };
+    try {
+      var code = [
+        '#ifndef NOSNOW174',
+        '{ mat3 vm174 = mat3(viewMatrix);',
+        '  vec3 wp174 = cameraPosition - vViewPosition * vm174;',            // 列向量乘旋轉矩陣＝乘反矩陣
+        '  vec3 wn174 = normal * vm174;',
+        '  float o174 = step(95.0, max(abs(wp174.x), abs(wp174.z)));',
+        '  o174 *= 1.0 - step(195.0, wp174.x) * step(wp174.x, 212.0) * step(abs(wp174.z - 5.0), 10.0);',      // 海景客房裡面
+        '  o174 *= 1.0 - step(188.0, wp174.x) * step(wp174.x, 214.0) * step(abs(wp174.z - 130.0), 12.0);',    // 海景畫室裡面
+        '  o174 *= 1.0 - step(215.0, wp174.x) * step(wp174.x, 300.0) * step(wp174.z, -170.0) * step(-330.0, wp174.z);', // 水族館
+        '  o174 *= 1.0 - step(length(wp174.xz - vec2(0.0, 800.0)), 112.0) * step(674.0, wp174.z);',          // 球場裡面
+        '  o174 *= 1.0 - step(wp174.x, -600.0) * step(220.0, wp174.z);',                                      // 海底
+        '  o174 *= 1.0 - step(1300.0, wp174.z);',
+        '  float s174 = smoothstep(0.34, 0.66, wn174.y) * o174;',
+        '  float w174 = step(diffuseColor.r * 1.45, diffuseColor.b) * step(0.08, diffuseColor.b);',           // 藍色的（水面）不積雪
+        '  w174 *= 1.0 - step(abs(wp174.x), 70.0) * step(630.0, wp174.z) * step(wp174.z, 674.0) * step(-0.4, wp174.y);',   // 球場大門廣場的地是藍綠色，也要積雪
+        '  s174 *= (1.0 - w174) * step(0.95, diffuseColor.a);',
+        '  float n174 = fract(sin(dot(floor(wp174.xz * 3.0), vec2(12.99, 78.23))) * 43758.5);',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.85, 0.92) * (0.97 + 0.03 * n174), s174 * 0.93);',
+        '//PHYS',
+        '}',
+        '#endif', ''].join('\n');
+      ['lights_physical_fragment', 'lights_phong_fragment', 'lights_lambert_fragment'].forEach(function (k) { if (THREE.ShaderChunk[k]) { THREE.ShaderChunk[k] = code.replace('//PHYS', k === 'lights_physical_fragment' ? 'metalnessFactor *= 1.0 - s174; roughnessFactor = mix(roughnessFactor, 0.95, s174);' : '') + THREE.ShaderChunk[k]; } });
+    } catch (e) {}
+    var people = function () { var l = []; try { kids.forEach(function (k) { if (k && k.g) l.push(k); }); } catch (e) {} if (l.indexOf(A) < 0) l.push(A); return l; };
+    var markPeople = function () { people().forEach(function (k) { k.g.traverse(function (o) { if (o.material) noSnow(o.material); }); }); };
+    markPeople();
+
+    // ---- 2. 飄雪：一個點雲跟著鏡頭走，位置在顯示卡上算 ----
+    var flake = null;
+    try {
+      var N = (matchMedia('(hover:none)').matches || innerWidth <= 560) ? 700 : 1300, fp = new Float32Array(N * 3);
+      for (var i = 0; i < N * 3; i++) fp[i] = Math.random();
+      var fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3));
+      var hb = [1e9, 1e9, -1e9, -1e9];                           // 家和公司整層樓的範圍（室內不下雪，窗外才下）
+      ROOMS.forEach(function (r) { if ((!r.venue || r.venue === 'jio') && r.m) r.m.forEach(function (b) { if (Math.abs(b[0]) < 60 && Math.abs(b[1]) < 60) { hb[0] = Math.min(hb[0], b[0]); hb[1] = Math.min(hb[1], b[1]); hb[2] = Math.max(hb[2], b[2]); hb[3] = Math.max(hb[3], b[3]); } }); });
+      S.home = hb;
+      flake = new THREE.Points(fg, new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false,
+        uniforms: { t: { value: 0 }, c: { value: new THREE.Vector3() }, hb: { value: new THREE.Vector4(hb[0], hb[1], hb[2], hb[3]) }, px: { value: 1 } },
+        vertexShader: 'uniform float t,px;uniform vec3 c;uniform vec4 hb;varying float a;' +
+          'float bx(vec2 p,vec4 b){return step(b.x,p.x)*step(p.x,b.z)*step(b.y,p.y)*step(p.y,b.w);}' +
+          'void main(){vec3 B=vec3(34.,18.,34.);vec3 q=position*B;q.y-=t*(1.1+position.x*.9);q.x+=sin(t*.7+position.z*40.)*.6;q.z+=cos(t*.6+position.y*40.)*.5;' +
+          'vec3 o=c-B*.5;q=o+mod(q-o,B);' +
+          'float hid=max(bx(q.xz,hb),max(bx(q.xz,vec4(196.,-1.,210.,12.)),max(bx(q.xz,vec4(190.,118.,214.,142.)),bx(q.xz,vec4(215.,-330.,300.,-170.)))));' +
+          'hid=max(hid,step(length(q.xz-vec2(0.,800.)),112.)*step(674.,q.z));hid=max(hid,step(q.y,0.));hid=max(hid,step(q.x,-600.)*step(220.,q.z));' +
+          'vec4 m=viewMatrix*vec4(q,1.);gl_Position=hid>.5?vec4(2.,2.,2.,1.):projectionMatrix*m;gl_PointSize=clamp((.7+position.y)*46./max(1.,-m.z),1.5,9.)*px;a=.9*smoothstep(.6,2.,-m.z);}',
+        fragmentShader: 'varying float a;void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;gl_FragColor=vec4(1.,1.,1.,a*smoothstep(.5,.2,d));}'
+      }));
+      flake.frustumCulled = false; flake.name = 'v174_snowfall'; flake.renderOrder = 5; scene.add(flake);
+    } catch (e) {}
+
+    // ---- 小工具 ----
+    var M = function (c, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: new THREE.Color(c).convertSRGBToLinear(), roughness: 0.85 }, o || {})); };
+    var snowM = M('#eef4fb'), ballM = M('#f6faff'); noSnow(snowM); noSnow(ballM);
+    var add = function (g, geo, m, x, y, z, ry) { var o = new THREE.Mesh(geo, m); o.position.set(x, y, z); if (ry) o.rotation.y = ry; g.add(o); return o; };
+
+    // ---- 3. 海邊溜冰場（第一次去才蓋） ----
+    var iceMesh = null, crack = null, crackT = null, shards = null, hole = null, crackPt = [0, 0], crackStage = -1;
+    var CW = 1024;
+    function drawCrack(k) {       // k：0～3 裂得越來越大，從玩家腳下往外裂
+      var c = crackT.image, g = c.getContext('2d'); g.clearRect(0, 0, CW, CW); if (k <= 0) { crackT.needsUpdate = true; return; }
+      var sx = (crackPt[0] - RINK.x0) / 32 * CW, sy = (crackPt[1] - RINK.z0) / 28 * CW, sd = 7;
+      var rnd1 = function () { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+      var line = function (x, y, a, len, w) {
+        var pts = [[x, y]];
+        for (var s = 0; s < len; s += 22) { a += (rnd1() - 0.5) * 0.9; x += Math.cos(a) * 22; y += Math.sin(a) * 22; pts.push([x, y]); if (w > 1.6 && rnd1() < 0.24) line(x, y, a + (rnd1() < 0.5 ? 1 : -1) * (0.6 + rnd1() * 0.6), len * 0.4, w * 0.6); }
+        [['rgba(255,255,255,.95)', w + 3, 2], ['rgba(16,60,96,.95)', w, 0]].forEach(function (q) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineJoin = 'round'; g.beginPath(); pts.forEach(function (p, i) { if (i) g.lineTo(p[0] + q[2], p[1] + q[2]); else g.moveTo(p[0] + q[2], p[1] + q[2]); }); g.stroke(); });
+      };
+      var n = [0, 5, 8, 11][k], L = [0, 130, 300, 620][k];
+      for (var i = 0; i < n; i++) line(sx, sy, i / n * 6.283 + rnd1() * 0.4, L * (0.7 + rnd1() * 0.6), 1.8 + k * 0.7);
+      crackT.needsUpdate = true;
+    }
+    function build() {
+      if (built) return; built = true;
+      G = new THREE.Group(); G.name = 'v174_ice'; G.position.set(IX, 0, IZ);
+      var land = M('#e9f1fa'); noSnow(land);
+      var sea = new THREE.MeshStandardMaterial({ color: new THREE.Color('#2c6f96').convertSRGBToLinear(), roughness: 0.25, metalness: 0.1 }); noSnow(sea);
+      var s1 = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), sea); s1.position.y = -0.55; G.add(s1);
+      add(G, new THREE.BoxGeometry(120, 0.6, 40), land, 0, -0.3, 26);                      // 岸
+      [-1, 1].forEach(function (s) { add(G, new THREE.BoxGeometry(34, 0.6, 26), land, s * 34, -0.3, -5); });
+      // 冰面
+      var ic = document.createElement('canvas'); ic.width = ic.height = 512; var g = ic.getContext('2d'); g.fillStyle = '#6fb4d8'; g.fillRect(0, 0, 512, 512);
+      for (var i = 0; i < 160; i++) { g.strokeStyle = 'rgba(255,255,255,' + (0.08 + Math.random() * 0.3) + ')'; g.lineWidth = 0.6 + Math.random() * 2; g.beginPath(); var x = Math.random() * 512, y = Math.random() * 512; g.moveTo(x, y); g.quadraticCurveTo(x + Math.random() * 160 - 80, y + Math.random() * 160 - 80, x + Math.random() * 260 - 130, y + Math.random() * 260 - 130); g.stroke(); }
+      var it = new THREE.CanvasTexture(ic); it.encoding = THREE.sRGBEncoding; it.anisotropy = 4;
+      var iceM = new THREE.MeshStandardMaterial({ map: it, roughness: 0.18, metalness: 0.05 }); noSnow(iceM);
+      iceMesh = add(G, new THREE.BoxGeometry(32, 0.3, 28), iceM, 0, -0.15, -8);
+      var cc = document.createElement('canvas'); cc.width = cc.height = CW; crackT = new THREE.CanvasTexture(cc); crackT.encoding = THREE.sRGBEncoding; crackT.anisotropy = 4;
+      crack = add(G, new THREE.PlaneGeometry(32, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: crackT, transparent: true, depthWrite: false }), 0, 0.012, -8); crack.renderOrder = 2;
+      // 破掉以後的浮冰
+      var sg = new THREE.CylinderGeometry(1, 0.94, 0.26, 6), sn = 60; shards = new THREE.InstancedMesh(sg, iceM, sn); shards.visible = false; shards.frustumCulled = false; G.add(shards);
+      // 雪堤（擋住三邊）
+      var bank = new THREE.CapsuleGeometry(0.42, 1.5, 4, 8).rotateZ(Math.PI / 2), bk = [], d = new THREE.Object3D();
+      for (var z = -21; z < 6; z += 1.9) bk.push([-16.3, z, 1.57], [16.3, z, 1.57]);
+      for (x = -15.5; x < 16; x += 1.9) { bk.push([x, -22.3, 0]); if (Math.abs(x) > 5) bk.push([x, 6.3, 0]); }
+      var bi = new THREE.InstancedMesh(bank, snowM, bk.length); bk.forEach(function (b, i) { d.position.set(b[0], 0.1, b[1]); d.rotation.set(0, b[2] + Math.sin(i * 7) * 0.08, 0); d.scale.setScalar(0.92 + 0.16 * Math.abs(Math.sin(i * 3))); d.updateMatrix(); bi.setMatrixAt(i, d.matrix); }); G.add(bi);
+      // 樹
+      var tr = [], cone = new THREE.ConeGeometry(1, 1.5, 8), tg = M('#2f6b4a'), tk = M('#6b4a34');
+      for (i = 0; i < 34; i++) { var tx = -44 + (i * 37 % 88), tz = 20 + (i * 13 % 18); if (Math.abs(tx) < 5) tx += 9; tr.push([tx, tz, 1 + (i * 7 % 5) * 0.16]); }
+      [-1, 1].forEach(function (s) { for (var k = 0; k < 9; k++) tr.push([s * (22 + (k * 5 % 22)), -14 + k * 2.6, 0.9 + (k % 3) * 0.2]); });
+      noSnow(tg);
+      var ti = new THREE.InstancedMesh(cone, tg, tr.length * 3), tc = new THREE.InstancedMesh(cone, snowM, tr.length * 3), tt = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.2, 0.9, 7), tk, tr.length);
+      tr.forEach(function (t, i) { for (var k = 0; k < 3; k++) { var r = (1.25 - k * 0.33) * t[2], y = (1.2 + k * 0.85) * t[2]; d.rotation.set(0, i, 0); d.position.set(t[0], y, t[1]); d.scale.set(r, t[2], r); d.updateMatrix(); ti.setMatrixAt(i * 3 + k, d.matrix); d.position.y = y + 0.2 * t[2]; d.scale.set(r * 0.8, t[2] * 0.82, r * 0.8); d.updateMatrix(); tc.setMatrixAt(i * 3 + k, d.matrix); } d.position.set(t[0], 0.4, t[1]); d.scale.set(1, 1, 1); d.updateMatrix(); tt.setMatrixAt(i, d.matrix); });
+      G.add(ti, tc, tt);
+      // 遠山
+      var mt = M('#8fa9c4'); noSnow(mt);
+      for (i = 0; i < 9; i++) { var h = 22 + (i * 11 % 17), mx = -130 + i * 32; add(G, new THREE.ConeGeometry(24, h, 7), mt, mx, h / 2 - 4, -150 - (i % 3) * 16, i); add(G, new THREE.ConeGeometry(24 * 0.42, h * 0.42, 7), snowM, mx, h - 4 - h * 0.2, -150 - (i % 3) * 16, i); }
+      // 遠處浮冰
+      var fl = new THREE.InstancedMesh(sg, snowM, 40); for (i = 0; i < 40; i++) { d.position.set(-70 + (i * 53 % 140), -0.5, -30 - (i * 29 % 80)); d.rotation.set(0, i, 0); d.scale.set(1 + i % 4, 1, 1 + (i * 3) % 4); d.updateMatrix(); fl.setMatrixAt(i, d.matrix); } G.add(fl);
+      // 熱可可攤
+      var wood = M('#9a6a44'), red = M('#b5342e'), wh = M('#ffffff'); noSnow(red); noSnow(wood);
+      add(G, new THREE.BoxGeometry(2.6, 0.95, 0.8), wood, -8.2, 0.47, 12); add(G, new THREE.BoxGeometry(2.6, 2.2, 0.1), wood, -8.2, 1.1, 13.2);
+      [-9.4, -7].forEach(function (x) { add(G, new THREE.BoxGeometry(0.1, 2.3, 0.1), wood, x, 1.15, 11.6); }); add(G, new THREE.BoxGeometry(3, 0.12, 2.2), red, -8.2, 2.35, 12.4); add(G, new THREE.BoxGeometry(3.05, 0.14, 2.25), snowM, -8.2, 2.46, 12.4);
+      for (i = 0; i < 3; i++) add(G, new THREE.CylinderGeometry(0.07, 0.06, 0.14, 12), i % 2 ? red : wh, -8.8 + i * 0.6, 1.02, 11.9);
+      // 雪人
+      add(G, new THREE.SphereGeometry(0.62, 20, 14), snowM, 8.2, 0.5, 12); add(G, new THREE.SphereGeometry(0.45, 20, 14), snowM, 8.2, 1.3, 12); add(G, new THREE.SphereGeometry(0.32, 20, 14), snowM, 8.2, 1.9, 12);
+      var blk = M('#23262b'); noSnow(blk); [-0.11, 0.11].forEach(function (x) { add(G, new THREE.SphereGeometry(0.035, 8, 8), blk, 8.2 + x, 1.97, 12.3); }); var ns = add(G, new THREE.ConeGeometry(0.05, 0.3, 8).rotateX(Math.PI / 2), M('#e8762c'), 8.2, 1.88, 12.44);
+      add(G, new THREE.TorusGeometry(0.33, 0.07, 8, 20).rotateX(Math.PI / 2), M('#3a78c9'), 8.2, 1.62, 12); add(G, new THREE.CylinderGeometry(0.26, 0.3, 0.3, 14), blk, 8.2, 2.26, 12);
+      // 招牌
+      var sc = cTex(1024, 360, function (g, w, h) { g.fillStyle = '#17406b'; g.fillRect(0, 0, w, h); g.strokeStyle = '#ffffff'; g.lineWidth = 12; g.strokeRect(14, 14, w - 28, h - 28); g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '900 122px "Noto Sans TC",sans-serif'; g.fillText('海邊溜冰場', w / 2, 170); g.fillStyle = '#ffd84a'; g.font = '700 62px "Noto Sans TC",sans-serif'; g.fillText('冰很薄，不要待太久！', w / 2, 290); });
+      [-1, 1].forEach(function (s) { add(G, new THREE.CylinderGeometry(0.09, 0.09, 3.4, 8), wood, s * 4.6, 1.7, 7.6); });
+      add(G, new THREE.BoxGeometry(5.4, 1.9, 0.1), wood, 0, 3.9, 7.6); add(G, new THREE.BoxGeometry(9.4, 0.14, 0.14), wood, 0, 3.0, 7.6);
+      add(G, new THREE.PlaneGeometry(5.2, 1.75), new THREE.MeshBasicMaterial({ map: sc, toneMapped: false }), 0, 3.9, 7.66);
+      add(G, new THREE.BoxGeometry(5.6, 0.16, 0.3), snowM, 0, 4.92, 7.6);
+      scene.add(G); VGRP.ice = G;
+      // 碰撞：岸邊外框、雪堤、攤位、雪人、招牌柱
+      var C = function (a, b, c, e) { col(IX + a, IX + b, IZ + c, IZ + e); };
+      C(-17, -16, -23, 6.8); C(16, 17, -23, 6.8); C(-17, 17, -23, -22); C(-17, -4.4, 5.9, 6.7); C(4.4, 17, 5.9, 6.7);
+      C(-31, -30, 6, 28); C(30, 31, 6, 28); C(-31, 31, 19.6, 20.6); C(-31, -16.5, 5, 6); C(16.5, 31, 5, 6); C(-9.6, -6.8, 11.6, 13.3); C(7.6, 8.8, 11.4, 12.6);
+      try { if (window.__JIO_SPATIAL_CACHE_V127 && window.__JIO_SPATIAL_CACHE_V127.rebuild) window.__JIO_SPATIAL_CACHE_V127.rebuild(); } catch (e) {}
+
+      // 海裡面：沙地、水面、光，沒有別的
+      SG = new THREE.Group(); SG.name = 'v174_sea'; SG.position.set(SX, 0, SZ);
+      var sand = new THREE.MeshStandardMaterial({ color: new THREE.Color('#1d5872').convertSRGBToLinear(), roughness: 1 }); noSnow(sand); var fl2 = add(SG, new THREE.CircleGeometry(36, 40).rotateX(-Math.PI / 2), sand, 0, 0, 0);
+      add(SG, new THREE.SphereGeometry(35, 24, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color('#0f4f7c').convertSRGBToLinear(), side: THREE.BackSide, toneMapped: false }), 0, 0, 0);
+      hole = add(SG, new THREE.CircleGeometry(3.2, 9).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xdff6ff, toneMapped: false }), 0, 12, 0);
+      add(SG, new THREE.CylinderGeometry(3, 5.5, 12, 18, 1, true), new THREE.MeshBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }), 0, 6, 0);
+      var bp = new Float32Array(180 * 3); for (i = 0; i < 180; i++) { bp[i * 3] = Math.random() * 24 - 12; bp[i * 3 + 1] = Math.random() * 12; bp[i * 3 + 2] = Math.random() * 24 - 12; }
+      var bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(bp, 3));
+      SG.userData.b = new THREE.Points(bg, new THREE.PointsMaterial({ color: 0xd8f4ff, size: 0.11, transparent: true, opacity: 0.7, depthWrite: false })); SG.add(SG.userData.b);
+      scene.add(SG); VGRP.undersea = SG;
+      var K = function (a, b, c, e) { col(SX + a, SX + b, SZ + c, SZ + e); }; K(-21, -20, -21, 21); K(20, 21, -21, 21); K(-21, 21, -21, -20); K(-21, 21, 20, 21);
+    }
+
+    // ---- 冰刀、滑行 ----
+    var blades = [], bladeOn = null;
+    function setBlades(k) {
+      if (bladeOn === k) return; blades.forEach(function (b) { if (b.parent) b.parent.remove(b); }); blades = []; bladeOn = k;
+      if (!k) return;
+      [k.L, k.R].forEach(function (l) { if (!l || !l.ankle) return; var b = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.035, 0.2), M('#c9d6e2', { metalness: 0.7, roughness: 0.25 })); noSnow(b.material); l.ankle.add(b); b.position.set(0, -0.062, 0.04); blades.push(b); });
+    }
+    var vx = 0, vz = 0, lx = 0, lz = 0, wasIce = false, spd = 0, glT = 0, fallT = -1, broken = false, warned = 0, seaMsg = false;
+    var onIce = function () { return built && !broken && pos.x > RINK.x0 && pos.x < RINK.x1 && pos.z > RINK.z0 && pos.z < RINK.z1; };
+    function skate(dt) {
+      if (!onIce() || sitting || fallT >= 0) { wasIce = false; vx = vz = spd = 0; setBlades(null); return; }
+      setBlades(A);
+      if (!wasIce) { wasIce = true; lx = pos.x; lz = pos.z; vx = vz = 0; return; }
+      var wx = (pos.x - lx) / dt, wz = (pos.z - lz) / dt; if (Math.hypot(wx, wz) > 14) { lx = pos.x; lz = pos.z; return; }   // 傳送過來的不算
+      var k = Math.min(1, dt * (Math.hypot(wx, wz) > 0.3 ? 1.9 : 0.75)); vx += (wx * 1.75 - vx) * k; vz += (wz * 1.75 - vz) * k;
+      var ox = lx, oz = lz; pos.x = lx + vx * dt; pos.z = lz + vz * dt; collide(pos, A.jh);
+      var rx = (pos.x - ox) / dt, rz = (pos.z - oz) / dt; if (Math.hypot(rx - vx, rz - vz) > 0.6) { vx = rx * 0.6; vz = rz * 0.6; }        // 撞到雪堤就慢下來
+      lx = pos.x; lz = pos.z; spd = Math.hypot(vx, vz); glT += dt * Math.min(5, 1.5 + spd);
+    }
+    function skatePose() {
+      if (fallT >= 0) { var f = Math.min(1, fallT / 1.1); A.g.position.y = -3.2 * f * f; [A.AL, A.AR].forEach(function (r, i) { if (r && r.sh) r.sh.rotation.set(-2.7, 0, (i ? 1 : -1) * 0.3); }); return; }
+      if (!wasIce || spd < 0.25) return;
+      var s = Math.sin(glT), a = A.anim, m = Math.min(1, spd / 1.6);
+      var leg = function (l, v, side) { if (!l || !l.thigh) return; l.thigh.rotation.set(-0.12 - v * 0.45 * m, 0, side * Math.max(0, -v) * 0.35 * m); l.knee.rotation.set(0.28 + Math.max(0, -v) * 0.5 * m, 0, 0); if (l.ankle) l.ankle.rotation.set(-0.16, 0, 0); };
+      leg(A.L, s, -1); leg(A.R, -s, 1); if (a && a.torsoG) a.torsoG.rotation.set(0.2 * m, 0, s * 0.06 * m);
+      [[A.AL, -1], [A.AR, 1]].forEach(function (r) { if (r[0] && r[0].sh && !(r[1] === 1 && S.held)) { r[0].sh.rotation.set(s * r[1] * 0.35 * m, 0, r[1] * 0.75 * m); r[0].el.rotation.set(-0.2, 0, 0); } });
+    }
+
+    // ---- 冰裂開、掉下去 ----
+    function iceTick(dt) {
+      if (broken || fallT >= 0) return;
+      if (onIce()) S.ice += dt; else if (S.ice > 0) { S.ice = Math.max(0, S.ice - dt * 2.5); if (S.ice === 0) warned = 0; }   // 回到岸上，冰會慢慢凍回來
+      var st = S.ice < 30 ? 0 : S.ice < 42 ? 1 : S.ice < 52 ? 2 : 3;
+      if (st !== crackStage) {
+        if (st > crackStage && st > 0) {
+          if (crackStage <= 0) crackPt = [pos.x, pos.z];
+          try { noiseBurst(0.25 + st * 0.12, 2600 - st * 500, 0.35, 'bandpass'); } catch (e) {}
+          if (st > warned) { warned = st; say(['', '喀——冰上出現一條裂縫了……', '喀啦喀啦！裂縫越來越大！', '冰快破了！趕快滑回岸上！'][st]); }
+        }
+        crackStage = S.stage = st; drawCrack(st);
+      }
+      if (S.ice >= 60) breakIce();
+    }
+    function breakIce() {
+      if (!onIce()) { S.ice = 59; return; }
+      broken = true; fallT = 0; S.fell++; wasIce = false; setBlades(null);
+      try { noiseBurst(0.9, 900, 0.7, 'lowpass'); notes([330, 247, 185, 123], 'triangle', 0.12); } catch (e) {}
+      say('啪啦——冰破掉了！掉下去啦！');
+      iceMesh.visible = false; crack.visible = false; shards.visible = true; var d = new THREE.Object3D(), n = 0;
+      for (var i = 0; i < 60; i++) { var x = -14 + (i % 10) * 3.1 + Math.sin(i * 5) * 0.6, z = -20.5 + Math.floor(i / 10) * 4.7 + Math.cos(i * 3) * 0.8, s = 1.25 + Math.abs(Math.sin(i * 9)) * 0.6; if (Math.hypot(IX + x - pos.x, IZ + z - pos.z) < 2.1) s = 0.3; d.position.set(x, -0.42, z); d.rotation.set(Math.sin(i) * 0.12, i * 1.3, Math.cos(i * 2) * 0.12); d.scale.set(s, 1, s); d.updateMatrix(); shards.setMatrixAt(i, d.matrix); }
+      shards.instanceMatrix.needsUpdate = true;
+      setTimeout(function () { try { noiseBurst(0.8, 1400, 0.6, 'lowpass'); fadeEl.style.opacity = 1; } catch (e) {} }, 1000);
+      setTimeout(function () { fallT = -1; tpTo(SX, SZ + 3, Math.PI); say('咕嚕咕嚕……掉到海裡面了。這裡什麼都沒有，靜靜的。'); fadeEl.style.opacity = 0; }, 1700);
+    }
+    function swimUp() {
+      if (busy) return; busy = true; fadeEl.style.opacity = 1; try { noiseBurst(0.6, 1800, 0.4, 'lowpass'); } catch (e) {}
+      setTimeout(function () { heal(); tpTo(IX + 1.5, IZ + 11, Math.PI); fadeEl.style.opacity = 0; busy = false; say('游上岸了！好冷喔，去喝杯熱可可吧。冰又重新結好了。'); }, 700);
+    }
+    function heal() { if (!built) return; broken = false; fallT = -1; S.ice = 0; S.stage = crackStage = 0; warned = 0; iceMesh.visible = crack.visible = true; shards.visible = false; drawCrack(0); }
+
+    // ---- 4. 拿雪球、丟雪球 ----
+    var ballG = new THREE.SphereGeometry(0.1, 12, 9), hand = null, fly = [], marks = [], puff = [], b1, b2, tipped = false;
+    function grab() {
+      if (S.held) { say('手上已經有一顆雪球了，丟出去吧！'); return; }
+      S.held = 1; if (!hand) { hand = new THREE.Mesh(ballG, ballM); scene.add(hand); } hand.visible = true;
+      try { noiseBurst(0.12, 1500, 0.2, 'lowpass'); } catch (e) {} ui();
+      if (!tipped) { tipped = true; say('捏好一顆雪球了！對著想丟的方向，按「丟雪球」。'); }
+    }
+    function toss() {
+      if (!S.held) { say('手上沒有雪球，先按「拿雪球」。'); return; }
+      S.held = 0; S.thrown++; hand.visible = false; ui(); armT = 0.35;
+      var h = A.heading, dx = Math.sin(h), dz = Math.cos(h), best = null, bs = 0.62;
+      if (window.__JIO_FPV && window.__JIO_FPV.isActive && window.__JIO_FPV.isActive()) { dx = -Math.sin(yaw); dz = -Math.cos(yaw); }
+      people().forEach(function (k) { if (k === A || !k.g.visible) return; var x = k.pos.x - pos.x, z = k.pos.z - pos.z, d = Math.hypot(x, z); if (d < 0.6 || d > 12) return; var c = (x * dx + z * dz) / d; if (c > bs) { bs = c; best = [x / d, z / d, d]; } });
+      var T = 0.75, v = 11, vy = 2.6; if (best) { dx = best[0]; dz = best[1]; v = Math.max(6, Math.min(13, best[2] / 0.5)); T = best[2] / v; vy = 4.9 * T - 0.25 / Math.max(0.1, T); }
+      var m = new THREE.Mesh(ballG, ballM); m.position.set(pos.x + dx * 0.3, (A.jh || 0) + 1.15, pos.z + dz * 0.3); scene.add(m);
+      fly.push({ m: m, v: [dx * v, vy, dz * v], t: 0, base: A.sup || 0 });
+      try { noiseBurst(0.16, 900, 0.18, 'bandpass'); } catch (e) {}
+    }
+    var armT = 0;
+    function splat(p, flat) {
+      try { noiseBurst(0.14, 700, 0.3, 'lowpass'); } catch (e) {}
+      for (var i = 0; i < 7; i++) { var m = new THREE.Mesh(ballG, ballM); m.scale.setScalar(0.25 + Math.random() * 0.3); m.position.copy(p); scene.add(m); puff.push({ m: m, v: [Math.random() * 2.4 - 1.2, 1 + Math.random() * 1.6, Math.random() * 2.4 - 1.2], t: 0 }); }
+      var k = new THREE.Mesh(ballG, ballM); k.position.copy(p); k.scale.set(1.7, flat ? 0.3 : 1.1, 1.7); scene.add(k); marks.push(k); if (marks.length > 24) scene.remove(marks.shift());
+    }
+    function near() { try { var c = window.__JIO_SPATIAL_CACHE_V127; var l = c && c.getLocalColliders && c.getLocalColliders(pos.x, pos.z); if (l && l.length) return l; } catch (e) {} return colliders; }
+    function ballTick(dt) {
+      if (S.held && hand) { var r = A.AR && (A.AR.hand || A.AR.wrist || A.AR.el); if (r && r.getWorldPosition) { r.updateWorldMatrix(true, false); hand.position.set(0, r === A.AR.el ? -0.2 : -0.03, 0.05).applyMatrix4(r.matrixWorld); } else hand.position.set(pos.x + Math.sin(A.heading) * 0.3, 0.8 + (A.jh || 0), pos.z + Math.cos(A.heading) * 0.3); }
+      for (var i = fly.length - 1; i >= 0; i--) {
+        var f = fly[i], p = f.m.position, done = false; f.t += dt;
+        for (var s = 0; s < 3 && !done; s++) {
+          f.v[1] -= 9.8 * dt / 3; p.x += f.v[0] * dt / 3; p.y += f.v[1] * dt / 3; p.z += f.v[2] * dt / 3;
+          var who = null; people().forEach(function (k) { if (k !== A && k.g.visible && Math.hypot(k.pos.x - p.x, k.pos.z - p.z) < 0.34 && p.y < (k.jh || 0) + 1.6 && p.y > (k.jh || 0)) who = k; });
+          if (who) { done = true; S.hits++; if (!who.remote) { who.jv = 2.6; who.jh = Math.max(who.jh || 0, 0.001); } splat(p, true); marks.length && scene.remove(marks.pop()); say(['哎呀！被雪球打到了！', '啪！正中目標！', '哈哈哈，好冰喔！', '等一下換我丟你！'][S.hits % 4]); try { notes([784, 988], 'triangle', 0.08); } catch (e) {} if (S.hits === 5) { try { award('snow174'); } catch (e) {} } }
+          else if (p.y <= f.base + 0.05) { p.y = f.base + 0.03; done = true; if (!(built && inR(iceBox, p.x, p.z) && p.z < IZ - 23)) splat(p, true); }
+          else { var L = near(); for (var j = 0; j < L.length; j++) { var c = L[j]; if (!c || c.on === false) continue; if (p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && p.y < (c.top === undefined ? 2.4 : c.top) && !(c.bot !== undefined && p.y < c.bot)) { done = true; p.x -= f.v[0] * dt / 2; p.z -= f.v[2] * dt / 2; splat(p, false); break; } } }
+        }
+        if (done || f.t > 4) { scene.remove(f.m); fly.splice(i, 1); }
+      }
+      for (i = puff.length - 1; i >= 0; i--) { var u = puff[i]; u.t += dt; u.v[1] -= 9.8 * dt; u.m.position.x += u.v[0] * dt; u.m.position.y += u.v[1] * dt; u.m.position.z += u.v[2] * dt; if (u.t > 0.6) { scene.remove(u.m); puff.splice(i, 1); } }
+      if (armT > 0) armT -= dt;
+    }
+    BADGES.push(['snow174', '雪球神射手', '❄️', function () { return false; }]);
+
+    // ---- 5. 按鈕 ----
+    var st = document.createElement('style');
+    st.textContent = '#v174-btns{position:fixed;z-index:60;right:calc(env(safe-area-inset-right,0px) + 20px);bottom:calc(136px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px;align-items:flex-end}' +
+      '#v174-btns button{all:unset;box-sizing:border-box;cursor:pointer;min-height:44px;padding:0 14px;border-radius:14px;font:700 15px/40px "Noto Sans TC",sans-serif;background:#f3f9ff;color:#16406b;border:2px solid #7fb8e6;box-shadow:0 3px 9px rgba(0,0,0,.28);white-space:nowrap;touch-action:manipulation;user-select:none;-webkit-user-select:none}' +
+      '#v174-btns button.hot{background:#1f7fd1;color:#fff;border-color:#fff}#v174-btns button.dim{opacity:.62}#v174-btns button:focus-visible{outline:3px solid #ffd166}' +
+      '#v174-btns.up{margin-bottom:46px}body.v167-busy #v174-btns,body.v172-on #v174-btns,body.v171-picking #v174-btns{display:none}' +
+      '#v174-ice{display:none;position:fixed;z-index:60;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 62px);padding:6px 14px;border-radius:999px;background:rgba(12,40,70,.9);color:#fff;font:700 15px/24px "Noto Sans TC",sans-serif;white-space:nowrap;border:2px solid #9fd8ff}#v174-ice.on{display:block}#v174-ice.bad{background:#b3261e;border-color:#ffd166}' +
+      '@media (hover:none),(max-width:560px){#v174-btns{right:auto;left:14px;align-items:flex-start;bottom:calc(152px + env(safe-area-inset-bottom,0px))}#v174-btns.up{margin-bottom:66px}#v174-btns button{font-size:14px;padding:0 11px}#v174-btns i{display:none}#v174-ice{top:calc(env(safe-area-inset-top,0px) + 112px)}}#v174-btns i{font-style:normal;opacity:.7}';
+    document.head.appendChild(st);
+    var bx = document.createElement('div'); bx.id = 'v174-btns';
+    var mk = function (h, f) { var b = document.createElement('button'); b.type = 'button'; b.innerHTML = h; b.setAttribute('data-v67-moved', '1'); b.addEventListener('click', function (e) { e.stopPropagation(); f(); b.blur(); }); bx.appendChild(b); return b; };
+    b1 = mk('❄️ 拿雪球<i>（H）</i>', grab); b2 = mk('🤾 丟雪球<i>（L）</i>', toss); document.body.appendChild(bx);
+    var ip = document.createElement('div'); ip.id = 'v174-ice'; document.body.appendChild(ip);
+    function ui() { b1.className = S.held ? 'dim' : ''; b2.className = S.held ? 'hot' : 'dim'; }
+    ui();
+    addEventListener('keydown', function (e) { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; var t = e.target; if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return; if (document.body.classList.contains('v167-busy')) return; var k = (e.key || '').toLowerCase(); if (k === 'h') grab(); else if (k === 'l') toss(); });
+    var go = document.createElement('button'); go.type = 'button'; go.id = 'v174-go'; go.className = 'tbtn pickb'; go.textContent = '⛸️ 海邊溜冰場'; go.onclick = function () { var gp = document.getElementById('goPanel'); if (gp) gp.hidden = true; travel('ice'); };
+    var putGo = function () { var l = document.getElementById('goList'); if (l && go.parentNode !== l) l.insertBefore(go, l.children[1] || null); }; putGo(); setInterval(putGo, 700);
+
+    // ---- 每一格 ----
+    var acc = 0, ipT = '', wasIn = false;
+    var prev = window.__moreTick2;
+    window.__moreTick2 = function (dt, t) {
+      if (prev) prev(dt, t);
+      try {
+        dt = Math.min(0.1, Math.max(0.001, dt || 0.016));
+        if (flake) { var u = flake.material.uniforms; u.t.value = (u.t.value + dt) % 3600; u.c.value.copy(camera.position); u.px.value = renderer.getPixelRatio(); }
+        var inIce = inR(iceBox, pos.x, pos.z), inSea = inR(seaBox, pos.x, pos.z);
+        if (inIce !== wasIn) { wasIn = inIce; if (inIce && A.heading !== undefined) { yaw = A.heading + Math.PI; pitch = 0.24; dist = 6.5; } }
+        if ((inIce || inSea) && !built) { build(); if (typeof switchPlace === 'function') switchPlace(inIce ? 'ice' : 'undersea'); }
+        if (built) {
+          G.visible = inIce; SG.visible = inSea;
+          if (inIce) { skate(dt); iceTick(dt); if (fallT >= 0) fallT += dt; }
+          else { if (wasIce) { wasIce = false; setBlades(null); } if (!inSea && (broken || S.ice)) heal(); }
+          if (inSea) { var b = SG.userData.b.geometry.attributes.position; for (var i = 1; i < b.array.length; i += 3) { b.array[i] += dt * 0.7; if (b.array[i] > 12) b.array[i] = 0; } b.needsUpdate = true; }
+        }
+        ballTick(dt);
+        if ((acc += dt) > 0.3) {
+          acc = 0; markPeople(); bx.classList.toggle('up', pos.x > 330 && pos.x < 600 && Math.abs(pos.z) < 140);   // 怪獸樂園那裡多一顆「吃果實」
+          var ic = inIce && fallT < 0 && !broken && (onIce() || S.ice > 0), left = Math.ceil(60 - S.ice), tx = ic ? (S.stage === 0 ? '⛸️ 冰面很穩，還能滑 ' + left + ' 秒' : S.stage < 3 ? '⚠️ 冰裂開了！剩 ' + left + ' 秒' : '🚨 快回岸上！' + left + ' 秒') : '';
+          if (tx !== ipT) { ipT = tx; ip.textContent = tx; ip.className = (ic ? 'on' : '') + (S.stage > 1 ? ' bad' : ''); }
+        }
+      } catch (e) { S.err = String(e && e.stack || e).slice(0, 300); }
+    };
+    var rr = renderer.render;
+    renderer.render = function (s, c) {
+      if (s === scene) { try { skatePose(); if (armT > 0 && A.AR && A.AR.sh) A.AR.sh.rotation.set(-2.6 + (0.35 - armT) * 6, 0, 0); else if (S.held && A.AR && A.AR.sh) { A.AR.sh.rotation.set(-0.55, 0, 0.1); A.AR.el.rotation.set(-0.95, 0, 0); } } catch (e) {} }
+      return rr.apply(this, arguments);
+    };
+  } catch (e) { if (window.__v174) window.__v174.err = String(e && e.stack || e).slice(0, 300); }
+})();
+
 })();
 </script>
 <script>
